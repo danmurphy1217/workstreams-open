@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workstreams</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/terminal.css"><script defer src="/terminal.js"></script><script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top"><span class="mark" aria-hidden="true">◩</span><strong>Workstreams</strong><span id="mode" class="mode">Connecting</span></header>
+<div class="frame">
+<aside class="rail">
+<div class="rail-head"><button type="button" id="new" class="primary">＋ New workstream</button></div>
+<button id="open-inbox" class="stream inbox-nav" type="button">Inbox <span id="inbox-count" hidden></span></button>
+<section id="attention" class="rail-tools" aria-labelledby="attention-title" hidden><h2 id="attention-title">Needs your attention</h2><ul id="attention-list"></ul></section>
+<nav id="streams" aria-label="Workstreams"></nav>
+
+</aside>
+<main>
+<div id="error" role="alert" hidden></div>
+<section id="empty" class="empty"><h1>Start with a folder</h1><p>Create a workstream in a local folder or bring back a saved CLI conversation.</p></section>
+<section id="inbox" class="inbox" aria-labelledby="inbox-title" hidden>
+<div class="headline"><div><h1 id="inbox-title" tabindex="-1">Inbox</h1><p id="inbox-status" role="status"></p></div></div>
+<div id="inbox-list"></div>
+<p id="inbox-clear">Nothing is waiting for your decision or review.</p>
+<p class="subtle inbox-limit">Antigravity tool approval alerts appear here. Review and answer the exact request in its terminal. Other native alerts may only appear in their CLI.</p>
+<details id="inbox-history" hidden><summary>Resolved</summary><div id="inbox-receipts"></div></details>
+</section>
+<section id="view" hidden>
+<div class="headline"><div><span id="state" class="badge"></span><h1 id="title"></h1><p id="checkout" class="subtle"></p><p id="goal"></p></div></div>
+<div class="columns"><section class="brief" aria-label="Conversation"><div class="conversation-head"><h2 id="brief-heading">Lead conversation</h2><div id="actions"></div></div>
+<section id="running-brief" class="running-brief" hidden aria-label="Progress and decisions">
+<section id="proposal" hidden aria-labelledby="proposal-title">
+<h3 id="proposal-title">Decision needed before changing course</h3>
+<dl id="proposal-details" class="brief-facts"></dl>
+<div id="proposal-actions" class="inline"></div>
+</section>
+<details id="brief-panel"><summary>Progress &amp; decisions</summary>
+<dl id="brief-facts" class="brief-facts"></dl>
+<details id="brief-history" hidden><summary>Earlier checkpoints and decisions</summary><div id="brief-entries"></div></details></details>
+</section>
+<div id="decision" hidden></div>
+<div id="feed" aria-live="off"></div>
+<form id="message"><label for="message-text">Message the lead</label><div class="inline"><textarea id="message-text" name="text" rows="1" placeholder="Send direction or answer a decision…" required></textarea><button class="primary">Send</button></div></form>
+<section id="saved-conversation" hidden>
+<p id="saved-session-label" class="subtle"></p>
+<div id="native-panel" hidden>
+<span id="native-status" class="badge" role="status" hidden></span>
+<button id="native-open" class="primary" type="button">Open native CLI</button>
+<p id="native-note" class="subtle" role="status">Uses your installed CLI in this folder with its normal permission prompts and billing. No message is sent until you type.</p>
+<div id="native-view" hidden></div>
+<p id="native-quote-error" class="subtle" role="alert"></p>
+<details id="native-review" hidden><summary>Review workspace changes</summary>
+<p class="subtle">Review the working tree. This doesn’t run the project’s tests.</p>
+<button id="native-review-refresh" type="button">Refresh changes</button>
+<pre id="native-review-files"></pre><pre id="native-review-diff"></pre></details>
+</div>
+<pre id="partial-reply" hidden></pre>
+<form id="session-message"><label for="session-text">Send to the connected conversation</label><textarea id="session-text" name="text" required placeholder="Continue from where you left off…"></textarea><button class="primary">Send message</button></form>
+</section>
+<section id="terminal" hidden>
+<p id="terminal-label" class="subtle"></p>
+<details id="mirror"><summary>Live terminal output</summary><p class="subtle" id="mirror-status" role="status">This is a read-only view of the connected terminal’s visible text.</p><pre id="screen"></pre></details>
+<form id="stage" hidden><label for="stage-text">Stage an instruction in the original terminal</label><div class="inline"><input id="stage-text" name="text" maxlength="2000" required><button>Stage text</button></div><label id="confirm-cmux" hidden><input id="cmux-confirmed" name="confirmed" type="checkbox"> This surface is at the intended agent’s prompt</label><p class="subtle">Press Enter in the original terminal to submit. Workstreams never sends Enter.</p></form>
+</section>
+<section id="evidence" hidden><h2>Worktree evidence</h2><p id="evidence-time" class="subtle"></p><pre id="files"></pre><details><summary>Tracked diff</summary><pre id="diff"></pre></details></section>
+<details id="review-history" hidden><summary>Previous review evidence</summary><div id="review-history-items"></div></details>
+<details class="crew" id="crew"><summary id="crew-summary">Executors</summary>
+<p class="subtle">Inspect activity or assign a task directly.</p>
+<div id="workers"></div>
+<form id="delegate"><label for="delegate-text">Direct assignment</label><div class="inline"><input id="delegate-text" name="text" placeholder="A narrow coding task" required><button>Assign</button></div></form>
+</details>
+<details id="settings"><summary>Model settings</summary><form id="models"><label>Lead<select name="lead"></select></label><label>Executor<select name="executor"></select></label><button>Save models</button></form></details>
+</section></div></section></main></div>
+<dialog id="create"><form id="create-form"><h2 id="create-heading">New workstream</h2><p id="create-intro" class="subtle"></p>
+<div id="folder-setup">
+<label>Local folder<input id="workspace-path" name="path" list="recent-folders" placeholder="~/Projects/my-app" autocomplete="off"></label><datalist id="recent-folders"></datalist>
+<div class="inline"><button type="button" id="browse-folder">Browse on Mac…</button><button type="button" id="sample-folder" hidden>Use sample repo</button></div>
+
+<p id="workspace-info" class="subtle" role="status"></p>
+</div>
+<label>How to start<select id="transport" name="transport"><option value="native">Start a real CLI workstream</option><option value="">Start fresh</option><option value="saved">Resume a saved CLI conversation</option><option value="tmux">Connect a tmux pane</option><option value="cmux">Connect a cmux surface</option><option value="demo">Try a demo without a folder</option></select></label>
+<div id="fresh-setup">
+<label>Checkout<select id="fresh-checkout"><option value="folder">Use this folder</option><option value="worktree">Create a separate Git worktree</option></select></label>
+<p id="worktree-help" class="subtle" hidden>Starts from the latest commit in this checkout. Uncommitted edits stay here.</p>
+</div>
+<input id="checkout-kind" type="hidden" name="checkout">
+<label id="native-picker" hidden>Native CLI<select id="native-provider"></select></label>
+<div id="terminal-setup" hidden>
+<div id="saved-picker" hidden>
+<label>Session provider<select id="provider"></select></label>
+<button type="button" id="find-saved">Find saved conversations</button>
+<label>Conversation<select id="saved-target"></select></label>
+<label id="release-confirmation" hidden><input type="checkbox" id="released" name="released"> I closed this conversation in its original app.</label>
+<p class="subtle" id="saved-help">Close the original CLI before resuming the same conversation.</p>
+</div>
+<div id="tmux-picker" hidden><button type="button" id="find-terminals">Find tmux panes in this folder</button><label>Pane<select id="tmux-target"></select></label></div>
+<label id="cmux-picker" hidden>Surface ID<input id="cmux-target" placeholder="Full surface UUID"></label>
+</div>
+<label id="title-label">Name<input id="workstream-name" name="title" placeholder="Eval runner reliability" maxlength="100" required></label><label id="goal-label">Outcome<textarea id="workstream-goal" name="goal" placeholder="What should be true when the work is done?" maxlength="8000" required></textarea></label><label id="guidance-label">Engineering guidance <span class="subtle">(optional)</span><textarea name="guidance" placeholder="Paste relevant rules or point to docs already in the repo." maxlength="8000"></textarea></label><p class="subtle" id="create-error" role="alert"></p><div class="end"><button id="cancel" type="button">Cancel</button><button id="create-submit" class="primary">Create workstream</button></div></form></dialog>
+<div id="quote-menu" role="menu" aria-label="Selected text" hidden>
+<button id="quote-menu-copy" role="menuitem" type="button">Copy</button>
+<button id="quote-menu-reply" role="menuitem" type="button">Reply to selection</button>
+</div>
+</body></html>

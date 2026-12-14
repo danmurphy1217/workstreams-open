@@ -1,0 +1,1 @@
+{"name":"workstreams","version":"0.1.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"start":"node server.mjs","sample":"node server.mjs --sample","test":"node --test","postinstall":"node scripts/prepare-terminal.mjs"},"dependencies":{"@anthropic-ai/claude-agent-sdk":"0.3.346","@xterm/xterm":"6.0.0","node-pty":"1.1.0","ws":"8.23.2"}}
