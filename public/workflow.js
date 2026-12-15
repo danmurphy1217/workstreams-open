@@ -38,11 +38,17 @@ export function buildCreation({fields, preview, provider, selectedSession, termi
   return data;
 }
 
+const nativeInboxLabels=new Map([
+  ['tool-confirmation',['Input needed','native-permission','Antigravity is waiting for input. Open its terminal to see the question or approval.']],
+  ['terminal-input',['Input needed','native-input','Antigravity is waiting for input. Open its terminal to see what it needs.']],
+  ['reply-ready',['Reply ready','native-reply','Antigravity is ready for your next message. Open its terminal to read the reply or continue.']]
+]);
+
 export function attentionItems(streams,{demoMode=false}={}){
   return streams.flatMap(s=>{
-    if(s.status==='connected'&&s.nativeTerminal&&['tool-confirmation','reply-ready'].includes(s.nativeAttention?.kind))return [{
-      id:s.id,title:s.title,reason:s.nativeAttention.kind==='tool-confirmation'?'Tool approval needed':'Reply ready',
-      target:'native-view'
+    const native=s.nativeTerminal&&nativeInboxLabels.get(s.nativeAttention?.kind);
+    if(s.status==='connected'&&native)return [{
+      id:s.id,title:s.title,reason:native[0],target:'native-view'
     }];
     if(!['decision','review'].includes(s.status))return [];
     const demo=demoMode&&!s.session&&!s.nativeProvider&&!s.terminal;
@@ -60,12 +66,9 @@ export function inboxEntries(streams,options={}){
   return attentionItems(streams,options).flatMap(item=>{
     const s=streams.find(x=>x.id===item.id);
     if(item.target==='native-view'){
-      const approval=s.nativeAttention.kind==='tool-confirmation';
-      return [{...item,key:JSON.stringify([s.id,s.nativeAttention.id]),
-        kind:approval?'native-permission':'native-reply',
-        location:[s.workspace?.name,s.checkout?.branch].filter(Boolean).join(' · '),
-        ask:approval?'Antigravity is waiting for you to review a tool request.':
-          'Antigravity is ready for your next message. Open its terminal to read the reply or continue.'}];
+      const [,kind,ask]=nativeInboxLabels.get(s.nativeAttention.kind);
+      return [{...item,key:JSON.stringify([s.id,s.nativeAttention.id]),kind,ask,
+        location:[s.workspace?.name,s.checkout?.branch].filter(Boolean).join(' · ')}];
     }
     if(s.session||s.nativeProvider||s.terminal)return [];
     const proposal=s.brief?.pending;

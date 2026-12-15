@@ -267,9 +267,9 @@ function inboxCard(entry){
   if(entry.priorDecision)facts.append(...rows([['Last decision',entry.priorDecision.decision==='approve'?'Approved: '+entry.priorDecision.approach:'Kept the original direction']]));
   if(entry.progress)facts.append(...rows([['What changed',entry.progress.built],['Checks reported by executors',entry.progress.reportedChecks],['What we learned',entry.progress.learning]]));
   if(facts.childElementCount)card.append(facts);
-  if(['native-permission','native-reply'].includes(entry.kind)){
+  if(entry.target==='native-view'){
     const actions=el('div',null,'inbox-actions');
-    const label=entry.kind==='native-permission'?'Open approval in terminal':'Open reply in terminal';
+    const label=entry.kind==='native-reply'?'Open reply in terminal':'Open prompt in terminal';
     actions.append(inboxButton(label,()=>{
       openWorkstream(entry.id);
       if(payload?.streams.find(s=>s.id===entry.id)?.nativeTerminal){

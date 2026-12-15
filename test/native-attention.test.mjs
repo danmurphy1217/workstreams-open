@@ -93,3 +93,27 @@ test('reply cards follow submitted turns, survive reconnects, and clear independ
   b.ended({exitCode:0});
   assert.deepEqual(list().map(x=>x.id),['a']);
 });
+
+test('native input prompts and approvals clear on the observed provider transition, not an unrelated redraw',async()=>{
+  const {terminal,children}=ptyFixture();
+  const agy=()=>({command:'agy',args:[],cwd:'/',attentionProtocol:'agy-osc9'});
+  await terminal.start('a',agy);await terminal.start('b',agy);
+  const [a,b]=children;
+  const notify=(child,message)=>child.data(esc+']'+message+'\x07');
+  notify(a,'9;4;0;0');
+  assert.equal(terminal.attention('a'),null);
+  notify(a,'9;4;4;100');
+  const generic=terminal.attention('a');
+  assert.equal(generic.kind,'terminal-input');
+  notify(a,'9;4;4;100');
+  assert.equal(terminal.attention('a').id,generic.id);
+  notify(a,request);
+  notify(b,'9;4;4;100');
+  assert.equal(terminal.attention('a').kind,'tool-confirmation');
+  const other=terminal.attention('b');
+  notify(a,'9;4;0;0');
+  assert.equal(terminal.attention('a'),null);
+  assert.equal(terminal.attention('b').id,other.id);
+  notify(b,'9;4;0');
+  assert.equal(terminal.attention('b'),null);
+});

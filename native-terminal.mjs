@@ -17,7 +17,9 @@ export function nativeTerminals(spawnPty=spawn){
       try{
         const {command,args,cwd,attentionProtocol}=await resolveLaunch();
         w.attention=attentionProtocol==='agy-osc9'?antigravityAttention():null;
-        const child=spawnPty(command,args,{cwd,env:safeClaudeEnv(process.env),name:'xterm-256color',cols:100,rows:30});
+        const env=safeClaudeEnv(process.env);
+        if(w.attention)env.AGY_CLI_OSC94='on';
+        const child=spawnPty(command,args,{cwd,env,name:'xterm-256color',cols:100,rows:30});
         w.child=child;
         function emit(data){
           if(w.client?.readyState!==1)return;
