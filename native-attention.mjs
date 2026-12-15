@@ -1,19 +1,43 @@
 import { randomUUID } from 'node:crypto';
 
-// Antigravity CLI 1.5.30 sends desktop notifications as OSC 9. Consume
-// only its explicit permission/readiness signals, never human-readable
-// terminal text, bells, or the ordinary completion notification as an ask.
+// Antigravity CLI 1.5.30 emits distinct OSC 9 permission and readiness
+// signals. Readiness marks a reply after a submitted turn, not a blocker.
 export function antigravityAttention(){
-  let state='text', value='', pending=null;
+  let state='text', value='', pending=null, awaitingReply=false, needsInput=false;
+  const blocking=()=>['tool-confirmation','terminal-input'].includes(pending?.kind);
   const alert='9;Antigravity CLI needs tool confirmation';
   const ready='9;Antigravity CLI is ready for input';
   function finish(){
-    if(value===alert)pending??={id:randomUUID(),kind:'tool-confirmation'};
-    if(value===ready)pending=null;
+    if(value===alert&&pending?.kind!=='tool-confirmation'){
+      pending={id:randomUUID(),kind:'tool-confirmation'};
+    }
+    // Antigravity's OSC 9;4 warning means an interactive UI is waiting.
+    // The hidden progress bar alone does not mean an agent turn completed.
+    if(/^9;4;4(?:;\d{1,3})?$/.test(value)){
+      needsInput=true;
+      if(!blocking())pending={id:randomUUID(),kind:'terminal-input'};
+    }
+    if(/^9;4;0(?:;\d{1,3})?$/.test(value)){
+      if(needsInput&&blocking())pending=null;
+      needsInput=false;
+    }
+    if(value===ready){
+      if(awaitingReply){
+        pending={id:randomUUID(),kind:'reply-ready'};
+        awaitingReply=false;
+      }else if(blocking())pending=null;
+      needsInput=false;
+    }
     value='';state='text';
   }
   return {
     read:()=>pending,
+    didSubmit(){
+      // Enter in a tool UI answers the tool, not a new conversation turn.
+      if(blocking())return;
+      pending=null;
+      awaitingReply=true;
+    },
     consume(text){
       for(const char of text){
         if(state==='text'){

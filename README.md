@@ -2,7 +2,7 @@
 
 Run and review several local coding sessions from one browser tab. Pick a repository, give each task its own Git worktree, and use the Inbox to find sessions that need your attention.
 
-**Early release.** The main live path is the native Antigravity CLI. Workstreams can surface its tool approvals in the Inbox. General questions from the native agent still stay in its terminal. The no-account demo shows a separate lead-and-executor workflow; it is not how the live Antigravity path works.
+**Early release.** The main live path is the native Antigravity CLI. Workstreams shows requests for input, tool approvals, and reply-ready signals in the Inbox. Read the actual reply and respond in the native terminal. The no-account demo shows a separate lead-and-executor workflow; it is not how the live Antigravity path works.
 
 ## Install and try it
 
@@ -28,7 +28,7 @@ Open **http://127.0.0.1:4319**. To try it without an account, choose **New works
 
 3. Open **New workstream → Start a real CLI workstream**. Pick your repo. Choose a **new worktree** for parallel work; the new checkout starts from the selected commit and leaves your unstaged and staged changes where they are. Choose the **existing checkout** to work in that directory instead.
 4. Click **Open native CLI** and give the agent your task. Native delegation uses Antigravity’s own team tools and permissions, not a Workstreams-managed read-only lead. Open additional workstreams for other tasks.
-5. Use **Inbox** when Antigravity asks for tool approval. Select the workstream’s card to go straight to its terminal and answer the actual prompt. The card clears when the CLI reports that it is ready for input or exits. The Inbox does not auto-approve or detect ordinary follow-up questions in the agent’s prose.
+5. Use **Inbox** for interactive prompts, tool approvals, and replies. Open the card to go straight to the correct terminal. A completed approval clears without clearing other cards. “Reply ready” means the CLI is waiting for your next message; it does not necessarily mean the agent is blocked. A reply card clears when you submit another message or the session exits. The Inbox does not inspect reply text or auto-approve anything.
 6. Open **Review workspace changes** to inspect Git status and tracked changes. Untracked files appear in status; inspect them separately. Workstreams does not run your project’s tests, commit, or merge automatically.
 
 ## Resume or connect a terminal

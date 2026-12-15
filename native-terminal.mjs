@@ -17,7 +17,9 @@ export function nativeTerminals(spawnPty=spawn){
       try{
         const {command,args,cwd,attentionProtocol}=await resolveLaunch();
         w.attention=attentionProtocol==='agy-osc9'?antigravityAttention():null;
-        const child=spawnPty(command,args,{cwd,env:safeClaudeEnv(process.env),name:'xterm-256color',cols:100,rows:30});
+        const env=safeClaudeEnv(process.env);
+        if(w.attention)env.AGY_CLI_OSC94='on';
+        const child=spawnPty(command,args,{cwd,env,name:'xterm-256color',cols:100,rows:30});
         w.child=child;
         function emit(data){
           if(w.client?.readyState!==1)return;
@@ -51,7 +53,13 @@ export function nativeTerminals(spawnPty=spawn){
       socket.on('message',(raw,isBinary)=>{
         if(isBinary||w.client!==socket||w.exit!==null)return;
         let msg;try{msg=JSON.parse(raw.toString());}catch{socket.close(1003);return;}
-        if(msg?.type==='input'&&typeof msg.text==='string'&&msg.text.length<=24_000){try{w.child.write(msg.text);}catch{socket.close(1011,'The CLI closed');}}
+        if(msg?.type==='input'&&typeof msg.text==='string'&&msg.text.length<=24_000){
+          try{
+            w.child.write(msg.text);
+            // xterm sends the Enter key by itself. Pasted text is not a submit.
+            if(msg.text==='\r')w.attention?.didSubmit();
+          }catch{socket.close(1011,'The CLI closed');}
+        }
         else if(msg?.type==='resize'&&Number.isInteger(msg.cols)&&Number.isInteger(msg.rows)&&
           msg.cols>=20&&msg.cols<=350&&msg.rows>=8&&msg.rows<=100){try{w.child.resize(msg.cols,msg.rows);}catch{socket.close(1011,'The CLI closed');}}
         else socket.close(1003);
