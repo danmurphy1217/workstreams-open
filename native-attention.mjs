@@ -1,19 +1,31 @@
 import { randomUUID } from 'node:crypto';
 
-// Antigravity CLI 1.5.30 sends desktop notifications as OSC 9. Consume
-// only its explicit permission/readiness signals, never human-readable
-// terminal text, bells, or the ordinary completion notification as an ask.
+// Antigravity CLI 1.5.30 emits distinct OSC 9 permission and readiness
+// signals. Readiness marks a reply after a submitted turn, not a blocker.
 export function antigravityAttention(){
-  let state='text', value='', pending=null;
+  let state='text', value='', pending=null, awaitingReply=false;
   const alert='9;Antigravity CLI needs tool confirmation';
   const ready='9;Antigravity CLI is ready for input';
   function finish(){
-    if(value===alert)pending??={id:randomUUID(),kind:'tool-confirmation'};
-    if(value===ready)pending=null;
+    if(value===alert&&pending?.kind!=='tool-confirmation'){
+      pending={id:randomUUID(),kind:'tool-confirmation'};
+    }
+    if(value===ready){
+      if(awaitingReply){
+        pending={id:randomUUID(),kind:'reply-ready'};
+        awaitingReply=false;
+      }else if(pending?.kind==='tool-confirmation')pending=null;
+    }
     value='';state='text';
   }
   return {
     read:()=>pending,
+    didSubmit(){
+      // Enter in a tool UI answers the tool, not a new conversation turn.
+      if(pending?.kind==='tool-confirmation')return;
+      pending=null;
+      awaitingReply=true;
+    },
     consume(text){
       for(const char of text){
         if(state==='text'){

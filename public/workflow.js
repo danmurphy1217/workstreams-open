@@ -40,8 +40,9 @@ export function buildCreation({fields, preview, provider, selectedSession, termi
 
 export function attentionItems(streams,{demoMode=false}={}){
   return streams.flatMap(s=>{
-    if(s.status==='connected'&&s.nativeTerminal&&s.nativeAttention?.kind==='tool-confirmation')return [{
-      id:s.id,title:s.title,reason:'Tool approval needed',target:'native-view'
+    if(s.status==='connected'&&s.nativeTerminal&&['tool-confirmation','reply-ready'].includes(s.nativeAttention?.kind))return [{
+      id:s.id,title:s.title,reason:s.nativeAttention.kind==='tool-confirmation'?'Tool approval needed':'Reply ready',
+      target:'native-view'
     }];
     if(!['decision','review'].includes(s.status))return [];
     const demo=demoMode&&!s.session&&!s.nativeProvider&&!s.terminal;
@@ -58,9 +59,14 @@ export function attentionItems(streams,{demoMode=false}={}){
 export function inboxEntries(streams,options={}){
   return attentionItems(streams,options).flatMap(item=>{
     const s=streams.find(x=>x.id===item.id);
-    if(item.target==='native-view')return [{...item,key:JSON.stringify([s.id,s.nativeAttention.id]),
-      kind:'native-permission',location:[s.workspace?.name,s.checkout?.branch].filter(Boolean).join(' · '),
-      ask:'Antigravity is waiting for you to review a tool request. Open its terminal to see the exact request and respond.'}];
+    if(item.target==='native-view'){
+      const approval=s.nativeAttention.kind==='tool-confirmation';
+      return [{...item,key:JSON.stringify([s.id,s.nativeAttention.id]),
+        kind:approval?'native-permission':'native-reply',
+        location:[s.workspace?.name,s.checkout?.branch].filter(Boolean).join(' · '),
+        ask:approval?'Antigravity is waiting for you to review a tool request.':
+          'Antigravity is ready for your next message. Open its terminal to read the reply or continue.'}];
+    }
     if(s.session||s.nativeProvider||s.terminal)return [];
     const proposal=s.brief?.pending;
     const lead=s.messages?.findLast(m=>m.from==='lead');
