@@ -5,7 +5,7 @@ export const streamFromHash=hash=>{
   return ID.test(value)?value:null;
 };
 
-export function buildCreation({fields, preview, provider, selectedSession, terminalId}) {
+export function buildCreation({fields, preview, provider, selectedSession, terminalId, skipPermissions=false}) {
   const data={...fields};
   const rawPath=(fields.path??'').trim();
   data.path=rawPath;
@@ -35,6 +35,7 @@ export function buildCreation({fields, preview, provider, selectedSession, termi
     if(!terminalId)throw Error('Choose the existing terminal or switch to None.');
     data.terminalId=terminalId;
   }else delete data.transport;
+  if(skipPermissions===true&&(data.nativeProvider||data.sessionId))data.nativeSkipPermissions=true;
   return data;
 }
 

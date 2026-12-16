@@ -23,6 +23,10 @@ test('in-browser creation rules reject stale or busy choices and resume without 
   assert.equal(data.title,'Existing eval session');
   assert.equal(data.sessionId,'s1');
   assert.equal(data.provider,'sample');
+  assert.ok(!Object.hasOwn(data,'nativeSkipPermissions'));
+  assert.equal(buildCreation({...args,skipPermissions:true}).nativeSkipPermissions,true);
+  assert.ok(!Object.hasOwn(buildCreation({...args,skipPermissions:true,
+    fields:{...fields,checkout:'demo',transport:'demo'}}),'nativeSkipPermissions'));
   assert.ok(!Object.hasOwn(data,'transport'));
   const worktree=buildCreation({...args,fields:{...fields,checkout:'worktree'}});
   assert.equal(worktree.baseHead,'base');

@@ -95,6 +95,7 @@
 <div id="tmux-picker" hidden><button type="button" id="find-terminals">Find tmux panes in this folder</button><label>Pane<select id="tmux-target"></select></label></div>
 <label id="cmux-picker" hidden>Surface ID<input id="cmux-target" placeholder="Full surface UUID"></label>
 </div>
+<div id="native-permissions" hidden><label><input id="native-skip-permissions" type="checkbox" aria-describedby="native-permissions-help"> Dangerous mode: skip tool approvals</label><p id="native-permissions-help" class="subtle">Antigravity can run tools and commands without asking. Use only for a trusted task and checkout. Applies only to this terminal.</p></div>
 <label id="title-label">Name<input id="workstream-name" name="title" placeholder="Eval runner reliability" maxlength="100" required></label><label id="goal-label">Outcome<textarea id="workstream-goal" name="goal" placeholder="What should be true when the work is done?" maxlength="8000" required></textarea></label><label id="guidance-label">Engineering guidance <span class="subtle">(optional)</span><textarea name="guidance" placeholder="Paste relevant rules or point to docs already in the repo." maxlength="8000"></textarea></label><p class="subtle" id="create-error" role="alert"></p><div class="end"><button id="cancel" type="button">Cancel</button><button id="create-submit" class="primary">Create workstream</button></div></form></dialog>
 <div id="quote-menu" role="menu" aria-label="Selected text" hidden>
 <button id="quote-menu-copy" role="menuitem" type="button">Copy</button>

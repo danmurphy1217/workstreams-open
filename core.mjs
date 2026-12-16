@@ -232,13 +232,14 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         throw Error('The checkout changed since it was connected. Reconnect to the correct folder.');
       }
       const {adapter}=sessions.get(s.session?.provider??s.nativeProvider);
+      const options={skipPermissions:s.nativeSkipPermissions===true&&adapter.nativePermissionBypass===true};
       if(s.session){
         if(!adapter.nativeLaunch)throw Error('The native terminal is not available for this provider.');
-        await native.start(id,()=>adapter.nativeLaunch(s.session));
+        await native.start(id,()=>adapter.nativeLaunch(s.session,options));
       }else{
         if(s.nativeStarted)throw Error('This CLI has exited. End this workstream and resume its saved conversation to keep the same context.');
         if(!adapter.nativeStart)throw Error('The provider cannot open a fresh native CLI.');
-        await native.start(id,()=>adapter.nativeStart(s.checkout.cwd));
+        await native.start(id,()=>adapter.nativeStart(s.checkout.cwd,options));
         s.nativeStarted=true;store();
       }
       return {id};
@@ -289,6 +290,18 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
     create(data,session=null){
       const title=clean(data.title,100),goal=clean(data.goal,8000),guidance=clean(data.guidance,8000);
       const nativeProvider=data.nativeProvider??null;
+      if(Object.hasOwn(data,'nativeSkipPermissions')&&typeof data.nativeSkipPermissions!=='boolean'){
+        throw Error('Choose whether to skip native CLI tool approvals.');
+      }
+      const nativeSkipPermissions=data.nativeSkipPermissions===true;
+      if(nativeSkipPermissions){
+        const provider=session?.provider??nativeProvider;
+        const adapter=provider?sessions.get(provider).adapter:null;
+        if(!adapter||adapter.nativePermissionBypass!==true||
+          (session?!adapter.nativeLaunch:!adapter.nativeStart)){
+          throw Error('Skipping tool approvals is only available for a supported native Antigravity terminal.');
+        }
+      }
       if(!title||(!goal&&!nativeProvider))throw Error('A name and outcome are required.');
       if(nativeProvider){
         if(session||data.terminalId||!['folder','worktree'].includes(data.checkout))throw Error('Choose a folder or worktree for the new CLI.');
@@ -320,7 +333,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         else throw Error('Choose tmux or cmux.');
         if(streams.some(x=>x.terminal?.transport===terminal.transport&&x.terminal?.id===terminal.id&&x.status!=='done'))throw Error('This terminal is already assigned.');
       }
-      const s={id,title,goal,guidance,lead:'opus',executor:'opus',status:session||nativeProvider?'connected':'draft',createdAt:now(),cwd:null,timeline:[],workers:[],messages:[],evidence:null,evidenceHistory:[],revision:0,workspace,checkout,terminal,session,nativeProvider,partial:'',brief:newBrief()};
+      const s={id,title,goal,guidance,lead:'opus',executor:'opus',status:session||nativeProvider?'connected':'draft',createdAt:now(),cwd:null,timeline:[],workers:[],messages:[],evidence:null,evidenceHistory:[],revision:0,workspace,checkout,terminal,session,nativeProvider,nativeSkipPermissions,partial:'',brief:newBrief()};
       streams.unshift(s);store();return s;
     },
     act(id,action,data){

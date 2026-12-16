@@ -409,7 +409,7 @@ function render() {
   $('native-panel').hidden=!native;
   $('native-review').hidden=!native||s.checkout?.kind!=='git';
   renderNativeControl();
-  $('saved-session-label').textContent=s.session?s.session.title+(s.status==='done'?' · Disconnected':native?' · Native CLI':sourceProvider?.simulated?' · Simulated session':sourceProvider?.description?' · '+sourceProvider.description:' · Plan mode preview'):s.nativeProvider?(sourceProvider?.label??'Native CLI')+' · subscription only':'';
+  $('saved-session-label').textContent=(s.session?s.session.title+(s.status==='done'?' · Disconnected':native?' · Native CLI':sourceProvider?.simulated?' · Simulated session':sourceProvider?.description?' · '+sourceProvider.description:' · Plan mode preview'):s.nativeProvider?(sourceProvider?.label??'Native CLI')+' · subscription only':'')+(native&&s.nativeSkipPermissions?' · Dangerous mode':'');
   $('partial-reply').hidden=!s.partial;
   $('partial-reply').textContent=s.partial??'';
   $('session-message').hidden=native||s.status==='done';
@@ -564,6 +564,7 @@ function openCreate(button){
   $('transport').querySelector('[value=demo]').hidden=!demo;
   $('transport').querySelector('[value=""]').textContent=demo?'Start fresh (simulated)':'Start fresh';
   $('create-error').textContent='';
+  $('native-skip-permissions').checked=false;
   $('fresh-checkout').value='folder';
   const fresh=(payload?.providers??[]).filter(p=>p.fresh);
   $('native-provider').replaceChildren(...fresh.map(p=>{const option=el('option',p.label);option.value=p.id;return option;}));
@@ -611,6 +612,17 @@ function configureSavedProvider(){
   $('find-saved').disabled=!provider?.enabled;
   $('saved-help').textContent=!provider?.enabled?'No saved-session provider is enabled. See the README for setup.':provider.simulated?'Try a sample conversation without calling a model.':['Close the original conversation before connecting.',provider.description].filter(Boolean).join(' ');
 }
+function configureNativePermissions(){
+  const flow=$('transport').value;
+  const id=flow==='native'?$('native-provider').value:flow==='saved'?$('provider').value:null;
+  const provider=(payload?.providers??[]).find(p=>p.id===id);
+  const enabled=Boolean(provider?.nativePermissionBypass&&(flow==='native'?provider.fresh:provider.native));
+  const checkbox=$('native-skip-permissions');
+  $('native-permissions').hidden=!enabled;
+  checkbox.disabled=!enabled;
+  checkbox.checked=false;
+}
+$('native-provider').onchange=configureNativePermissions;
 function configureFolder(){
   const flow=$('transport').value;
   const kind=flow==='demo'?'demo':flow&&flow!=='native'?'folder':$('fresh-checkout').value;
@@ -624,6 +636,7 @@ function configureFolder(){
   $('saved-picker').hidden=$('transport').value!=='saved';
   $('tmux-picker').hidden=$('transport').value!=='tmux';
   $('cmux-picker').hidden=$('transport').value!=='cmux';
+  configureNativePermissions();
   syncResumeLabel();
 }
 $('fresh-checkout').onchange=configureFolder;
@@ -655,7 +668,7 @@ async function inspectFolder(){
     if($('checkout-kind').value==='folder'&&$('transport').value==='saved'&&$('provider').value)void findSaved();
   }catch(e){if(request===inspected){preview=null;$('workspace-info').textContent=e.message;}}
 }
-$('provider').onchange=()=>{configureSavedProvider();sessionRows=[];$('saved-target').replaceChildren();if(preview)void findSaved();};
+$('provider').onchange=()=>{configureSavedProvider();configureNativePermissions();sessionRows=[];$('saved-target').replaceChildren();if(preview)void findSaved();};
 async function findSaved(){
   const provider=$('provider').value,path=$('workspace-path').value.trim(),request=++sessionQuery;
   if(!provider||!path)return;
@@ -730,7 +743,8 @@ $('create-form').onsubmit=async e=>{
     const data=buildCreation({
       fields,preview,provider:fields.transport==='native'?$('native-provider').value:$('provider').value,
       selectedSession:sessionRows.find(s=>s.id===$('saved-target').value),
-      terminalId:fields.transport==='tmux'?$('tmux-target').value:$('cmux-target').value.trim()
+      terminalId:fields.transport==='tmux'?$('tmux-target').value:$('cmux-target').value.trim(),
+      skipPermissions:!$('native-skip-permissions').disabled&&$('native-skip-permissions').checked
     });
     if(data.sessionId){
       const provider=(payload?.providers??[]).find(x=>x.id===data.provider);

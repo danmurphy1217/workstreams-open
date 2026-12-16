@@ -43,7 +43,11 @@ if (args[0]==='conversations'){
   process.exit(0);
 }
 if(args[0]==='--settings'){
-  if(JSON.stringify(args)!==JSON.stringify(args.length===2?['--settings','{"useG1Credits":false,"notifications":true}']:['--settings','{"useG1Credits":false,"notifications":true}','--conversation',id]))throw Error('Modified native launch arguments');
+  const remaining=args.slice(2);
+  const skip=remaining[0]==='--dangerously-skip-permissions';
+  if(skip)remaining.shift();
+  if(args[1]!=='{"useG1Credits":false,"notifications":true}'||
+    (remaining.length>0&&JSON.stringify(remaining)!==JSON.stringify(['--conversation',id])))throw Error('Modified native launch arguments');
   if(!process.stdin.isTTY)throw Error('Missing native terminal');
   console.log('RESUMED ORIGINAL SESSION');
   let prompted=false;
@@ -51,6 +55,7 @@ if(args[0]==='--settings'){
     if(line==='exit')process.exit(0);
     if(prompted&&line==='y'){fs.writeFileSync('approved-change.txt','done');console.log('APPROVED AND WROTE FILE');return;}
     console.log('Received: '+JSON.stringify(line));
+    if(skip){fs.writeFileSync('approved-change.txt','done');console.log('WROTE FILE WITHOUT APPROVAL');return;}
     prompted=true;
     console.log('Allow writing approved-change.txt? [y/N]');
   });
@@ -230,4 +235,67 @@ test('fresh local workstream uses included-only CLI in a separate worktree and e
   assert.match(review.diff,/\+native change/);
   assert.equal(readFileSync(f.working,'utf8'),'dirty user edits\n');
   assert.throws(()=>core.act(s.id,'start',{}),/connected conversation panel/);
+});
+
+test('dangerous mode is a strict per-workstream native Antigravity opt-in, including saved sessions',async t=>{
+  const f=setup(t);
+  const other={
+    enabled:true,list:async()=>[],nativeStart(){throw Error('Should not launch this provider');}
+  };
+  const sessions=sessionRegistry({antigravity:{label:'Antigravity',adapter:f.adapter},other:{label:'Other',adapter:other}});
+  assert.deepEqual(sessions.available().map(x=>x.nativePermissionBypass),[true,false]);
+  const launches=[];
+  const native={has:()=>false,start:async(id,launch)=>{launches.push(await launch());}};
+  const state=join(f.dir,'danger-mode.json');
+  const makeCore=()=>createCore(demoRuntime,state,{sessions,native});
+  const core=makeCore();
+  const current={title:'CLI',goal:'Continue with this repo',checkout:'worktree',path:f.repo,nativeProvider:'antigravity'};
+  assert.throws(()=>core.create({...current,nativeSkipPermissions:'true'}),/Choose whether/);
+  assert.throws(()=>core.create({...current,nativeProvider:'other',nativeSkipPermissions:true}),/only available/);
+  assert.throws(()=>core.create({...current,nativeProvider:null,nativeSkipPermissions:true}),/only available/);
+  const ordinary=core.create(current);
+  const optedIn=core.create({...current,nativeSkipPermissions:true});
+  const resumed=await core.connect({...current,checkout:'folder',nativeProvider:undefined,provider:'antigravity',sessionId:selected,nativeSkipPermissions:true});
+  const again=makeCore(); // Persist opt-in and omit the flag for ordinary/older records.
+  await again.openNativeTerminal(ordinary.id);
+  await again.openNativeTerminal(optedIn.id);
+  await again.openNativeTerminal(resumed.id);
+  assert.deepEqual(launches.map(x=>x.args),[
+    ['--settings','{"useG1Credits":false,"notifications":true}'],
+    ['--settings','{"useG1Credits":false,"notifications":true}','--dangerously-skip-permissions'],
+    ['--settings','{"useG1Credits":false,"notifications":true}','--dangerously-skip-permissions','--conversation',selected]
+  ]);
+  assert.deepEqual(launches.map(x=>x.cwd),[ordinary.checkout.cwd,optedIn.checkout.cwd,resumed.checkout.cwd]);
+  assert.equal(readFileSync(f.working,'utf8'),'dirty user edits\n');
+});
+
+test('opted-in saved Antigravity session takes the native HTTP and PTY path without a simulated approval',async t=>{
+  const f=setup(t);
+  const sessions=sessionRegistry({antigravity:{label:'Antigravity',adapter:f.adapter}});
+  const core=createCore(demoRuntime,join(f.dir,'pty-danger.json'),{sessions});
+  const server=makeServer(core,demoRuntime);
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  t.after(()=>new Promise(r=>server.close(r)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=(path,data={})=>fetch(base+path,{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify(data)});
+  const created=await post('/api/streams',{title:'Opted-in CLI',goal:'Continue',checkout:'folder',path:f.repo,
+    provider:'antigravity',sessionId:selected,nativeSkipPermissions:true});
+  assert.equal(created.status,201);
+  const s=await created.json();
+  assert.equal(s.nativeSkipPermissions,true);
+  const route='/api/streams/'+s.id+'/native-terminal';
+  assert.equal((await post(route)).status,200);
+  const ws=new WebSocket(base.replace('http','ws')+route,{origin:base});
+  t.after(()=>{if(ws.readyState===1){ws.send(JSON.stringify({type:'input',text:'exit\r'}));ws.terminate();}});
+  let output='';
+  ws.on('message',msg=>{output+=JSON.parse(msg).text??'';});
+  await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
+  const send=text=>ws.send(JSON.stringify({type:'input',text}));
+  send('write the fixture\r');
+  for(let i=0;i<150&&!output.includes('WROTE FILE WITHOUT APPROVAL');i++)await wait(20);
+  assert.match(output,/WROTE FILE WITHOUT APPROVAL/);
+  assert.doesNotMatch(output,/Allow writing/);
+  assert.equal(readFileSync(join(f.repo,'approved-change.txt'),'utf8'),'done');
+  assert.ok(!f.calls().some(v=>['session/set_mode','session/prompt','session/new'].includes(v.method)));
+  await new Promise(resolve=>{ws.once('close',resolve);send('exit\r');});
 });
