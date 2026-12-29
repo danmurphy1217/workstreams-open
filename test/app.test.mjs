@@ -182,14 +182,14 @@ test('lead and direct assignment preserve accepted text and reject oversize befo
   const s=core.create({title:'Length',goal:'Check boundaries'});
   const text='  '+'A'.repeat(1994)+'END ';
   assert.equal(text.length,2000);
-  for(const action of ['message','delegate']){
-    assert.throws(()=>core.act(s.id,action,{text:text+'!'}),/2,000 characters/);
-    assert.equal(s.status,'draft');
-  }
-  core.act(s.id,'message',{text});
+  const longText='  '+'L'.repeat(22000)+'END ';
+  assert.throws(()=>core.act(s.id,'message',{text:'x'.repeat(100001)}),/100,000 characters/);
+  assert.throws(()=>core.act(s.id,'delegate',{text:text+'!'}),/2,000 characters/);
+  assert.equal(s.status,'draft');
+  core.act(s.id,'message',{text:longText});
   await until(()=>s.status==='review');
-  assert.equal(seen[0][0].text,text);
-  assert.equal(createCore(runtime,file).list()[0].timeline[0].text,text);
+  assert.equal(seen[0][0].text,longText);
+  assert.equal(createCore(runtime,file).list()[0].timeline[0].text,longText);
   core.act(s.id,'delegate',{text});
   await until(()=>s.status==='review');
   assert.deepEqual(tasks,[text]);

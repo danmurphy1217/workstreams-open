@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Workstreams</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/terminal.css"><script defer src="/terminal.js"></script><script type="module" src="/app.js"></script>
+<title>Workstreams</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/terminal.css"><script defer src="/terminal.js"></script><script type="module" src="/app.js"></script><script type="module" src="/boris-ui.js"></script>
 </head>
 <body>
 <header class="top"><span class="mark" aria-hidden="true">◩</span><strong>Workstreams</strong><span id="mode" class="mode">Connecting</span></header>
@@ -10,20 +10,69 @@
 <aside class="rail">
 <div class="rail-head"><button type="button" id="new" class="primary">＋ New workstream</button></div>
 <button id="open-inbox" class="stream inbox-nav" type="button">Inbox <span id="inbox-count" hidden></span></button>
+<a id="open-routines" class="stream inbox-nav routines-nav" href="/routines.html">Routines</a>
 <section id="attention" class="rail-tools" aria-labelledby="attention-title" hidden><h2 id="attention-title">Needs your attention</h2><ul id="attention-list"></ul></section>
 <nav id="streams" aria-label="Workstreams"></nav>
 
 </aside>
 <main>
 <div id="error" role="alert" hidden></div>
-<section id="empty" class="empty"><h1>Start with a folder</h1><p>Create a workstream in a local folder or bring back a saved CLI conversation.</p></section>
+<section id="empty" class="empty"><h1>What are you working on?</h1><p>Start a team with a goal, or pick up an existing agent session.</p><button type="button" class="primary" id="empty-new">New workstream</button></section>
 <section id="inbox" class="inbox" aria-labelledby="inbox-title" hidden>
 <div class="headline"><div><h1 id="inbox-title" tabindex="-1">Inbox</h1><p id="inbox-status" role="status"></p></div></div>
-<div id="inbox-list"></div>
+<div id="inbox-list"></div><div id="managed-inbox"></div>
 <p id="inbox-clear">Nothing is waiting for your decision or review.</p>
-<p class="subtle inbox-limit">Antigravity prompts, tool approvals, and replies appear here. Open the terminal to read or respond.</p>
+
 <details id="inbox-history" hidden><summary>Resolved</summary><div id="inbox-receipts"></div></details>
 </section>
+<section id="managed-view" aria-labelledby="managed-title" hidden>
+<header class="managed-header"><div class="managed-heading"><h1 id="managed-title" tabindex="-1"></h1><div class="managed-context"><span class="badge" id="managed-status"></span><span id="managed-short-repo"></span></div></div>
+<div class="managed-toolbar"><button type="button" id="managed-pause">Pause</button><button type="button" id="managed-resume">Resume</button><button type="button" id="managed-review-open" class="primary" hidden>Review changes</button><button type="button" id="managed-team-open" aria-haspopup="dialog">Team</button><button type="button" id="managed-details-open" aria-haspopup="dialog">Details</button></div></header>
+<div id="managed-now" class="managed-now" role="status" hidden></div>
+<div id="managed-account-guidance" class="account-guidance" role="status" hidden></div>
+<p id="managed-error" role="alert"></p>
+<div class="managed-panel" id="managed-decisions"></div>
+<section class="managed-panel" aria-labelledby="managed-lead-heading"><h2 id="managed-lead-heading" class="sr-only">Orchestrator conversation</h2><div id="managed-dialogue"></div></section>
+<form id="managed-direction"><label for="managed-direction-text" class="sr-only">Message the orchestrator</label><div class="inline"><textarea id="managed-direction-text" required rows="1" placeholder="Message the orchestrator…"></textarea><button class="primary">Send</button></div></form>
+</section>
+<dialog id="managed-details" class="detail-drawer" aria-labelledby="managed-details-title">
+<header class="drawer-header"><div><h2 id="managed-details-title">Workstream details</h2><p id="managed-details-name" class="subtle"></p></div><button id="managed-details-close" type="button" aria-label="Close details">Close</button></header>
+<nav class="drawer-nav" aria-label="Workstream details"><button type="button" data-detail="overview" aria-pressed="true">Overview</button><button type="button" data-detail="team" aria-pressed="false">Team</button><button type="button" data-detail="changes" aria-pressed="false">Changes</button><button type="button" data-detail="history" aria-pressed="false">History</button></nav>
+<div id="managed-detail-overview" class="drawer-content">
+<div id="managed-summary-slot"></div>
+<section class="drawer-section"><h3>Goal</h3><p id="managed-goal"></p><p id="managed-project" class="subtle" hidden></p><p id="managed-repo" class="subtle"></p></section>
+<details id="managed-run-details" class="drawer-section"><summary>Usage</summary><p id="managed-usage" class="subtle"></p></details>
+<details class="drawer-section" id="managed-project-settings" hidden><summary>Project settings</summary><div id="managed-project-policy"></div></details>
+<details class="drawer-section" id="managed-objective-section" hidden><summary>Measured target</summary><div id="managed-objective"></div></details>
+<details id="managed-access-settings" class="drawer-section"><summary>Scoped access</summary>
+<p class="subtle">Approve only the resources this workstream needs. Public docs are fetched read-only; local test and draft PR requests go through a trusted host executor. Agents never receive unrestricted network, shell or credentials.</p>
+<form id="managed-access-form"><label>Public documentation URLs (one exact HTTPS URL per line)<textarea id="managed-access-urls" rows="3" placeholder="https://docs.example.com/api/"></textarea></label>
+<label>GitHub repository for draft PRs (optional)<input id="managed-access-repo" placeholder="owner/repo"></label>
+<label>Allowed draft branches (one exact branch per line)<textarea id="managed-access-branches" rows="2" placeholder="feat/integration"></textarea></label>
+<label><input type="checkbox" id="managed-access-local"> Allow local dependency setup and test DB checks (never production)</label>
+<label>Additional local test commands (one JSON argument array per line)<textarea id="managed-access-checks" rows="2" placeholder='["pnpm","-C","js","--filter","api","test:db"]'></textarea></label>
+<button type="submit">Save scoped access</button><p id="managed-access-status" role="status" class="subtle"></p></form><div id="managed-host-requests"></div></details>
+<div class="drawer-section"><button type="button" id="managed-stop">Stop workstream</button></div>
+</div>
+<div id="managed-detail-team" class="drawer-content" hidden>
+<section class="managed-panel" aria-labelledby="managed-team-title"><h2 id="managed-team-title">Team</h2>
+<div class="team-map-layout" id="managed-map-layout">
+<div class="team-map"><div class="team-map-heading"><div><p id="managed-team-count" class="subtle"></p><p id="managed-team-state" class="subtle"></p></div><div class="graph-controls" role="group" aria-label="Graph zoom"><button type="button" id="team-zoom-out" aria-label="Zoom out">−</button><button type="button" id="team-fit">Fit</button><button type="button" id="team-zoom-in" aria-label="Zoom in">+</button></div></div><div id="managed-agents" tabindex="0" aria-label="Team graph. Scroll to move around."></div><div class="team-map-legend"><span><i></i> Delegation</span><span><i class="check-edge"></i> Review</span><span><i class="repair-edge"></i> Repair</span><span>Click an agent to inspect it.</span></div></div>
+<section id="managed-agent-inspector" class="team-inspector" aria-labelledby="managed-agent-inspector-title" hidden><div class="team-inspector-head"><h3 id="managed-agent-inspector-title" tabindex="-1">Agent details</h3><button id="managed-agent-close" type="button">Close</button></div><div id="managed-agent-content"></div></section>
+</div></section>
+<details class="drawer-section"><summary>Shared coordination notes</summary><div id="managed-workspace"></div></details>
+</div>
+<div id="managed-detail-changes" class="drawer-content" hidden>
+<section class="drawer-section" id="managed-evidence-section"><h3>Verification and changes</h3><div id="managed-evidence"></div></section>
+<button type="button" class="primary" id="managed-accept" hidden>Mark reviewed &amp; continue</button>
+<details class="drawer-section" id="managed-review-section"><summary>Review recommendation</summary><div id="managed-steward"></div></details>
+<details class="drawer-section" id="managed-artifacts-section"><summary>Artifacts</summary><div id="managed-artifacts"></div></details>
+</div>
+<div id="managed-detail-history" class="drawer-content" hidden><details class="drawer-section"><summary>Run history</summary><ol id="managed-events"></ol></details></div>
+</dialog>
+<dialog id="managed-session-dialog" aria-labelledby="managed-session-title"><header class="session-header"><div><h2 id="managed-session-title">Agent session</h2><p id="managed-session-meta" class="subtle"></p></div><button type="button" id="managed-session-close">Back to team</button></header>
+<div class="session-toolbar"><button type="button" id="managed-session-prev" hidden>Earlier messages</button><span id="managed-session-page" class="subtle"></span><button type="button" id="managed-session-next" hidden>Later messages</button><button type="button" id="managed-session-latest">Latest</button></div>
+<div id="managed-session-messages" tabindex="0" aria-label="Agent conversation"></div><p id="managed-session-error" role="status" class="subtle"></p></dialog>
 <section id="view" hidden>
 <div class="headline"><div><span id="state" class="badge"></span><h1 id="title"></h1><p id="checkout" class="subtle"></p><p id="goal"></p></div></div>
 <div class="columns"><section class="brief" aria-label="Conversation"><div class="conversation-head"><h2 id="brief-heading">Lead conversation</h2><div id="actions"></div></div>
@@ -64,20 +113,26 @@
 <section id="evidence" hidden><h2>Worktree evidence</h2><p id="evidence-time" class="subtle"></p><pre id="files"></pre><details><summary>Tracked diff</summary><pre id="diff"></pre></details></section>
 <details id="review-history" hidden><summary>Previous review evidence</summary><div id="review-history-items"></div></details>
 <details class="crew" id="crew"><summary id="crew-summary">Executors</summary>
-<p class="subtle">Inspect activity or assign a task directly.</p>
+<p class="subtle" id="crew-help">Inspect executor activity.</p><p id="executor-note" class="subtle"></p><div id="executor-view" class="native-view" hidden></div>
 <div id="workers"></div>
 <form id="delegate"><label for="delegate-text">Direct assignment</label><div class="inline"><input id="delegate-text" name="text" placeholder="A narrow coding task" required><button>Assign</button></div></form>
 </details>
 <details id="settings"><summary>Model settings</summary><form id="models"><label>Lead<select name="lead"></select></label><label>Executor<select name="executor"></select></label><button>Save models</button></form></details>
 </section></div></section></main></div>
-<dialog id="create"><form id="create-form"><h2 id="create-heading">New workstream</h2><p id="create-intro" class="subtle"></p>
+<dialog id="create"><form id="create-form"><h2 id="create-heading" tabindex="-1">New workstream</h2>
+<div id="start-choices" class="inline" role="group" aria-label="How to start" hidden>
+<button id="start-team" type="button" aria-pressed="false">Start a team</button>
+<button id="resume-session" type="button" aria-pressed="false">Resume a session</button>
+</div>
+<p id="create-intro" class="subtle" hidden></p>
+<div id="start-fields" hidden>
 <div id="folder-setup">
 <label>Local folder<input id="workspace-path" name="path" list="recent-folders" placeholder="~/Projects/my-app" autocomplete="off"></label><datalist id="recent-folders"></datalist>
 <div class="inline"><button type="button" id="browse-folder">Browse on Mac…</button><button type="button" id="sample-folder" hidden>Use sample repo</button></div>
 
 <p id="workspace-info" class="subtle" role="status"></p>
 </div>
-<label>How to start<select id="transport" name="transport"><option value="native">Start a real CLI workstream</option><option value="">Start fresh</option><option value="saved">Resume a saved CLI conversation</option><option value="tmux">Connect a tmux pane</option><option value="cmux">Connect a cmux surface</option><option value="demo">Try a demo without a folder</option></select></label>
+<label id="legacy-start">Session type<select id="transport" name="transport"><option value="team">Start a workstream with a team</option><optgroup label="Single CLI"><option value="native">Start a CLI session</option><option value="saved">Resume a CLI session</option></optgroup><optgroup id="advanced-starts" label="Advanced"><option value="">Start fresh</option><option value="tmux">Connect a tmux pane</option><option value="cmux">Connect a cmux surface</option><option value="demo">Try a demo</option></optgroup></select></label>
 <div id="fresh-setup">
 <label>Checkout<select id="fresh-checkout"><option value="folder">Use this folder</option><option value="worktree">Create a separate Git worktree</option></select></label>
 <p id="worktree-help" class="subtle" hidden>Starts from the latest commit in this checkout. Uncommitted edits stay here.</p>
@@ -95,7 +150,43 @@
 <div id="tmux-picker" hidden><button type="button" id="find-terminals">Find tmux panes in this folder</button><label>Pane<select id="tmux-target"></select></label></div>
 <label id="cmux-picker" hidden>Surface ID<input id="cmux-target" placeholder="Full surface UUID"></label>
 </div>
-<label id="title-label">Name<input id="workstream-name" name="title" placeholder="Eval runner reliability" maxlength="100" required></label><label id="goal-label">Outcome<textarea id="workstream-goal" name="goal" placeholder="What should be true when the work is done?" maxlength="8000" required></textarea></label><label id="guidance-label">Engineering guidance <span class="subtle">(optional)</span><textarea name="guidance" placeholder="Paste relevant rules or point to docs already in the repo." maxlength="8000"></textarea></label><p class="subtle" id="create-error" role="alert"></p><div class="end"><button id="cancel" type="button">Cancel</button><button id="create-submit" class="primary">Create workstream</button></div></form></dialog>
+<div id="team-billing" hidden><label><input id="team-allow-credits" type="checkbox" aria-describedby="team-billing-help"> Allow existing Codex credits for this team</label><p id="team-billing-help" class="subtle">Off by default. If enabled, Codex may use existing credits when included usage runs out. Your account billing settings still apply.</p></div>
+<div id="native-permissions" hidden><label><input id="native-skip-permissions" type="checkbox" aria-describedby="native-permissions-help"> Dangerous mode: skip tool approvals</label><p id="native-permissions-help" class="subtle">Antigravity can run tools and commands without asking. Use only for a trusted task and checkout. Applies only to this terminal.</p></div>
+<label id="goal-label">What do you want the team to get done?<textarea id="workstream-goal" name="goal" placeholder="Fix the failing tests and verify the full suite." required rows="3"></textarea></label>
+<details id="create-optional"><summary>Optional settings</summary><label id="title-label">Name<input id="workstream-name" name="title" placeholder="Generated from your goal if blank" maxlength="100"></label><label id="guidance-label">Engineering guidance<textarea name="guidance" placeholder="Additional constraints (the team reads repository instructions)." rows="2"></textarea></label></details>
+<div id="managed-create-settings" hidden><h3>Before the team starts</h3><p id="verify-context" class="subtle"></p>
+<label>How should the team verify its work?<textarea name="managedChecks" rows="2" placeholder="npm test" required></textarea></label>
+<p class="subtle">Approve exact test commands, one per line. Workstreams runs them independently before marking work ready.</p><details class="command-help"><summary>Command format</summary><p class="subtle">For arguments containing spaces, use a JSON array. No shell operators. Checks approved in the project policy are added automatically.</p></details>
+<label id="account-profile-label" hidden>Claude account<select id="account-profile" name="accountProfile"><option value="">Default (native login)</option></select></label>
+<div id="managed-billing" hidden><label><input id="managed-included-only" name="managedIncludedOnly" type="checkbox" aria-describedby="managed-billing-help"> I verified paid usage credits are off for the selected Claude account profile</label><p id="managed-billing-help" class="subtle">Uses the selected Claude account profile (Default is your current Claude Code login, personal or Team). For Team, confirm your organization has disabled paid usage credits. This does not change billing settings.</p></div>
+<details id="managed-accounts" hidden><summary>Manage Claude accounts</summary>
+<p class="subtle">Default is your normal Claude Code login. A named profile keeps its own separate Claude sign-in. Workstreams never signs in for you and never changes your default login. A team stays on the profile it started with.</p>
+<div id="managed-accounts-list"></div>
+<div class="inline"><button type="button" id="managed-accounts-refresh">Refresh</button></div>
+<div class="inline account-add"><label>New profile name<input id="managed-account-label" maxlength="40" autocomplete="off" placeholder="Personal"></label><button type="button" id="managed-account-add">Add named profile</button></div>
+<p id="managed-accounts-status" class="subtle" role="status"></p>
+</details>
+<details id="managed-setup">
+<summary>Advanced team settings</summary>
+<label>Measured target (optional)<textarea name="managedObjective" rows="2" placeholder='{"metric":"passing tests","direction":"maximize","target":100,"checkRef":"check-1","parser":{"kind":"node-test","field":"pass"}}'></textarea></label>
+<p class="subtle">Only set for measurable goals. Use an approved check reference and metric parser; omitted for ordinary work.</p>
+<p class="subtle">Blank time, turn, token and estimated-usage limits mean no artificial ceiling. Workstreams still requires included-only Claude usage and stops on provider limits or exhausted retries.</p>
+<div class="managed-limits">
+<label>Lead model<select name="leadModel"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option><option value="fable">Fable (included seat only)</option></select></label>
+<label>Implementor model<select name="implementorModel"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option><option value="fable">Fable (included seat only)</option></select></label>
+<label id="fable-confirm-label" hidden><input name="fableIncludedConfirmed" id="fable-included-confirmed" type="checkbox" disabled> Fable is included in my current Max, Ultra, or premium Team seat</label>
+<label>Concurrent implementors<input name="managedConcurrency" type="number" min="1" step="1" placeholder="Default"></label>
+<label>Total agents<input name="managedAgents" type="number" min="2" step="1" placeholder="Default"></label>
+<label>Run minutes<input name="managedMinutes" type="number" min="1" step="1" placeholder="No ceiling"></label>
+<label>Model turns<input name="managedTurns" type="number" min="1" step="1" placeholder="No ceiling"></label>
+<label>Model tokens<input name="managedTokens" type="number" min="1" step="1" placeholder="No ceiling"></label>
+<label>Estimated usage ceiling (USD)<input name="managedCost" type="number" min="0.01" step="0.01" placeholder="No ceiling"></label>
+<label>Retries per task<input name="managedRetries" type="number" min="0" step="1" placeholder="Default"></label>
+<label>Lease minutes<input name="managedLeaseMinutes" type="number" min="1" step="1" placeholder="Default"></label>
+</div>
+</details>
+</div>
+<p class="subtle" id="create-error" role="alert"></p></div><div class="end"><button id="cancel" type="button">Cancel</button><button id="create-back" type="button" hidden>Back</button><button id="create-submit" class="primary">Create workstream</button></div></form></dialog>
 <div id="quote-menu" role="menu" aria-label="Selected text" hidden>
 <button id="quote-menu-copy" role="menuitem" type="button">Copy</button>
 <button id="quote-menu-reply" role="menuitem" type="button">Reply to selection</button>

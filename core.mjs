@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import {userText} from './user-text.mjs';
 import { models } from './agents.mjs';
 import { createCheckout, inspectFolder, reviewCheckout, createTerminalBridge } from './workspaces.mjs';
 import { nativeTerminals } from './native-terminal.mjs';
@@ -65,6 +66,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
     message(s,source==='lead'?'lead':'system',text);
   }
   async function run(s,direct){
+    const engine=s.team?runtime.team:runtime;
     const controller=new AbortController();
     controllers.set(s.id,controller);
     const {signal}=controller;
@@ -83,15 +85,15 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
     async function worker(task) {
       if(--left<0) throw Error('Run limit reached. Review progress before resuming.');
       signal.throwIfAborted();
-      const w={id:randomUUID(),task,model:s.executor,status:'running',report:'',activity:[]};
+      const w={id:randomUUID(),task,model:s.team?'Codex':s.executor,status:'running',report:'',activity:[]};
       s.workers.push(w);
       event(s,'system','Assigned: '+w.task);
       try{
-        const out=await runtime.worker(s,w,signal,text=>{
+        const out=await engine.worker(s,w,signal,text=>{
           w.activity.push({at:now(),text:clean(text,1200)});
           if(w.activity.length>40) w.activity.shift();
           store();
-        });
+        },id=>{w.nativeSession=id;store();});
         signal.throwIfAborted();
         w.report=clean(out.text,4000)+(out.denials.length?'\nPermissions denied: '+out.denials.join(', '):'');
         const proposal=normalizeProposal(out.proposal);
@@ -111,18 +113,22 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
       }catch(err){
         w.status=signal.aborted?'interrupted':'failed';
         w.report=clean(err.message,400);
+        if(s.team&&w.nativeSession&&!signal.aborted&&!err.quota){
+          event(s,'system','Executor stopped: '+w.report);
+          return null; // Give the lead a chance to replan with the failure in its reports.
+        }
         throw err;
       }finally{store();}
     }
     try{
       signal.throwIfAborted();
-      s.cwd=await runtime.prepare(s);
+      s.cwd=await engine.prepare(s);
       store();
       if(direct&&!(await worker(direct)))return;
       while(left>=0) {
         signal.throwIfAborted();
         const direction=latestDirection(s);
-        const p=await runtime.lead(s,signal,text=>event(s,'system',text));
+        const p=await engine.lead(s,signal,text=>event(s,'system',text));
         signal.throwIfAborted();
         if(directionArrived(direction))continue;
         const proposal=normalizeProposal(p?.proposal);
@@ -133,7 +139,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         }
         let inspection;
         if(p.action==='finish'){
-          inspection=await runtime.inspect(s);
+          inspection=await engine.inspect(s);
           signal.throwIfAborted();
           if(directionArrived(direction))continue;
         }
@@ -161,7 +167,9 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
           return;
         }
         for(const task of p.tasks){
-          if(!(await worker(clean(task))))return;
+          const result=await worker(clean(task));
+          if(result===false)return;
+          if(result===null)break;
           if(directionArrived(direction))break;
         }
       }
@@ -211,18 +219,26 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
     return s;
   }
   function start(s,direct){
+    if(s.team&&!runtime.team)throw Error('The team provider is not enabled. No demo or fallback was started.');
+    if(s.team&&direct)throw Error('Give the orchestrator the direction; it assigns the executors.');
     if(s.brief.pending)throw Error('Resolve the proposed change explicitly before dispatching more work.');
     if(s.terminal||s.session||s.nativeProvider) throw Error('This is an existing session. Use its conversation panel, not Start work.');
     if(s.checkout&&[...controllers.keys()].some(k=>get(k).checkout?.root===s.checkout.root))throw Error('An executor already owns this checkout.');
     if(controllers.has(s.id)) throw Error('Already running. Interrupt before redirecting a worker.');
     if(controllers.size>=2) throw Error('Two workstreams are already running. Pause one or try again when it finishes.');
-    if(runtime.mode==='Claude Code' && s.workers.length>=60) throw Error('This workstream has reached its executor limit.');
+    if((s.team||runtime.mode==='Claude Code') && s.workers.length>=60) throw Error('This workstream has reached its executor limit.');
     void run(s,direct);
   }
   return {
     list:()=>streams.map(s=>native.has(s.id)?{...s,nativeTerminal:true,nativeAttention:native.attention?.(s.id)??null}:s),
     hasNativeTerminal:id=>native.has(id),
     attachNativeTerminal(id,socket){native.attach(id,socket);},
+    async openExecutorTerminal(id,workerId){
+      const s=get(id),w=s.workers.find(x=>x.id===workerId);
+      if(!s.team||!runtime.team||!w?.nativeSession||w.status==='running')throw Error('Wait for the executor to release its native session.');
+      if(!native.has(w.id))await native.start(w.id,()=>runtime.team.nativeLaunch(s,w));
+      return {id:w.id};
+    },
     async openNativeTerminal(id){
       const s=get(id);
       if((!s.session&&!s.nativeProvider)||s.status!=='connected'||controllers.has(id))throw Error('Choose an idle CLI workstream.');
@@ -232,13 +248,14 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         throw Error('The checkout changed since it was connected. Reconnect to the correct folder.');
       }
       const {adapter}=sessions.get(s.session?.provider??s.nativeProvider);
+      const options={skipPermissions:s.nativeSkipPermissions===true&&adapter.nativePermissionBypass===true};
       if(s.session){
         if(!adapter.nativeLaunch)throw Error('The native terminal is not available for this provider.');
-        await native.start(id,()=>adapter.nativeLaunch(s.session));
+        await native.start(id,()=>adapter.nativeLaunch(s.session,options));
       }else{
         if(s.nativeStarted)throw Error('This CLI has exited. End this workstream and resume its saved conversation to keep the same context.');
         if(!adapter.nativeStart)throw Error('The provider cannot open a fresh native CLI.');
-        await native.start(id,()=>adapter.nativeStart(s.checkout.cwd));
+        await native.start(id,()=>adapter.nativeStart(s.checkout.cwd,options));
         s.nativeStarted=true;store();
       }
       return {id};
@@ -269,7 +286,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
       const s=get(id);
       if(!s.session||s.status==='done')throw Error('No active saved conversation is connected to this workstream.');
       if(native.has(id))throw Error('Use the native terminal while this session is open.');
-      return sendToSession(s,instruction(text,8000,'message'));
+      return sendToSession(s,userText(text,'Message'));
     },
     nativeReview(id){
       const s=get(id);
@@ -287,13 +304,32 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
       finally{screenReads.delete(id);}
     },
     create(data,session=null){
-      const title=clean(data.title,100),goal=clean(data.goal,8000),guidance=clean(data.guidance,8000);
+      const title=clean(data.title,100),goal=userText(data.goal,'Goal',{optional:true}),guidance=userText(data.guidance,'Guidance',{optional:true});
       const nativeProvider=data.nativeProvider??null;
+      if(Object.hasOwn(data,'nativeSkipPermissions')&&typeof data.nativeSkipPermissions!=='boolean'){
+        throw Error('Choose whether to skip native CLI tool approvals.');
+      }
+      const nativeSkipPermissions=data.nativeSkipPermissions===true;
+      if(nativeSkipPermissions){
+        const provider=session?.provider??nativeProvider;
+        const adapter=provider?sessions.get(provider).adapter:null;
+        if(!adapter||adapter.nativePermissionBypass!==true||
+          (session?!adapter.nativeLaunch:!adapter.nativeStart)){
+          throw Error('Skipping tool approvals is only available for a supported native Antigravity terminal.');
+        }
+      }
       if(!title||(!goal&&!nativeProvider))throw Error('A name and outcome are required.');
       if(nativeProvider){
         if(session||data.terminalId||!['folder','worktree'].includes(data.checkout))throw Error('Choose a folder or worktree for the new CLI.');
         if(!sessions.get(nativeProvider).adapter.nativeStart)throw Error('This provider cannot start a new CLI.');
       }
+      if(Object.hasOwn(data,'team')&&typeof data.team!=='boolean')throw Error('Invalid workstream type.');
+      const team=data.team===true;
+      if(Object.hasOwn(data,'teamAllowCredits')&&typeof data.teamAllowCredits!=='boolean')throw Error('Invalid Codex credit selection.');
+      if(data.teamAllowCredits===true&&!team)throw Error('Codex credit permission applies only to a team.');
+      const teamAllowCredits=team&&data.teamAllowCredits===true;
+      if(team&&(!runtime.team||nativeProvider||session||data.terminalId||data.checkout!=='worktree'))
+        throw Error('Start a team on a separate Git worktree with an enabled team provider.');
       const id=randomUUID();
       const kind=data.checkout??(runtime.mode.startsWith('Demo')?'demo':'configured');
       if(!['demo','configured','folder','worktree'].includes(kind))throw Error('Choose a valid checkout option.');
@@ -320,7 +356,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         else throw Error('Choose tmux or cmux.');
         if(streams.some(x=>x.terminal?.transport===terminal.transport&&x.terminal?.id===terminal.id&&x.status!=='done'))throw Error('This terminal is already assigned.');
       }
-      const s={id,title,goal,guidance,lead:'opus',executor:'opus',status:session||nativeProvider?'connected':'draft',createdAt:now(),cwd:null,timeline:[],workers:[],messages:[],evidence:null,evidenceHistory:[],revision:0,workspace,checkout,terminal,session,nativeProvider,partial:'',brief:newBrief()};
+      const s={id,title,goal,guidance,team,teamAllowCredits,lead:'opus',executor:'opus',status:session||nativeProvider?'connected':'draft',createdAt:now(),cwd:null,timeline:[],workers:[],messages:[],evidence:null,evidenceHistory:[],revision:0,workspace,checkout,terminal,session,nativeProvider,nativeSkipPermissions,partial:'',brief:newBrief()};
       streams.unshift(s);store();return s;
     },
     act(id,action,data){
@@ -363,7 +399,7 @@ export function createCore(runtime,file,{bridge=createTerminalBridge(),sessions=
         if(!controllers.has(id)) throw Error('This workstream is not running.');
         controllers.get(id).abort();
       }else if(action==='message'){
-        const text=instruction(data.text,2000,'message');
+        const text=userText(data.text,'Message');
         const active=controllers.has(id);
         if(!active && !s.brief.pending && controllers.size>=2) throw Error('Two workstreams are already running.');
         message(s,'you',text);

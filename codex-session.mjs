@@ -6,9 +6,9 @@ const sessionId=/^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|thr_[a-zA-Z0-9_
 function exactPath(value){
   try{return realpathSync(value);}catch{return null;}
 }
-function connection(command,cwd,signal){
+export function codexConnection(command,cwd,signal,{flags=[]}={}){
   // This child owns only its stdio. Never attach to or kill the user's CLI process.
-  const child=spawn(command,['app-server'],{cwd,env:safeClaudeEnv(process.env),stdio:['pipe','pipe','pipe']});
+  const child=spawn(command,['app-server',...flags],{cwd,env:safeClaudeEnv(process.env),stdio:['pipe','pipe','pipe']});
   let finish, buffer='', seq=0, ended=false, listener=()=>{};
   const closed=new Promise(resolve=>{finish=resolve;});
   const calls=new Map();
@@ -67,11 +67,31 @@ const available=thread=>['idle','notLoaded'].includes(thread?.status?.type);
 const exact=(thread,cwd,id)=>thread?.id===id&&sessionId.test(id)&&exactPath(thread.cwd)===cwd&&!thread.ephemeral;
 const same=(row,cwd)=>typeof row?.id==='string'&&exact(row,cwd,row.id);
 
+export async function requireIncludedCodex(rpc,{allowCredits=false,disabledTools=new Set()}={}){
+  const {account}=await rpc.ask('account/read',{refreshToken:false});
+  if(account?.type!=='chatgpt')throw Error('Codex needs native ChatGPT sign-in. No API billing fallback was attempted.');
+  const limits=await rpc.ask('account/rateLimits/read',{});
+  // Refuse ambiguous, metered or exhausted accounts rather than spend credits.
+  const primary=limits?.rateLimits?.primary, secondary=limits?.rateLimits?.secondary, credits=limits?.rateLimits?.credits;
+  if(!primary||!Number.isFinite(primary.usedPercent)||primary.usedPercent>=100||
+    (secondary&&(!Number.isFinite(secondary.usedPercent)||secondary.usedPercent>=100))||
+    (credits?.hasCredits!==false&&!(allowCredits&&credits?.hasCredits===true))||credits?.unlimited!==false){
+    throw Error('Could not verify remaining included Codex usage without paid credits. No turn was started.');
+  }
+  if(limits?.ordinaryUsageAllowed===false)throw Error('Codex reports no included usage. No turn was started.');
+  const serverList=await rpc.ask('mcpServerStatus/list',{limit:100});
+  const disabled=row=>disabledTools.has(row?.name)&&row.runtimeStatus===null&&row.serverInfo===null&&
+    row.authStatus==='unsupported'&&row.tools&&Object.keys(row.tools).length===0&&
+    Array.isArray(row.resources)&&!row.resources.length&&Array.isArray(row.resourceTemplates)&&!row.resourceTemplates.length;
+  if(!Array.isArray(serverList?.data)||serverList.data.some(row=>!disabled(row))||serverList.nextCursor)
+    throw Error('Codex exposed external tools. Workstreams did not send a prompt.');
+}
+
 export function codexAdapter({enabled=false,command='codex',timeout=120_000}={}){
   async function use(cwd,signal,fn){
     if(!enabled)throw Error('Codex resume is disabled.');
     if(exactPath(cwd)!==cwd)throw Error('The original checkout moved or is not accessible.');
-    const rpc=connection(command,cwd,signal);
+    const rpc=codexConnection(command,cwd,signal);
     try{
       await rpc.ask('initialize',{clientInfo:{name:'workstreams',title:'Workstreams',version:'0.1.0'}});
       rpc.notify('initialized');
@@ -101,19 +121,7 @@ export function codexAdapter({enabled=false,command='codex',timeout=120_000}={})
     send({id,cwd},text,signal,onText){
       if(typeof id!=='string'||!sessionId.test(id))return Promise.reject(Error('Select an exact saved Codex session.'));
       return use(cwd,signal,async rpc=>{
-        const {account}=await rpc.ask('account/read',{refreshToken:false});
-        if(account?.type!=='chatgpt')throw Error('Codex needs native ChatGPT sign-in. No API billing fallback was attempted.');
-        const limits=await rpc.ask('account/rateLimits/read',{});
-        // Refuse ambiguous, metered or exhausted accounts rather than spend credits.
-        const primary=limits?.rateLimits?.primary, secondary=limits?.rateLimits?.secondary, credits=limits?.rateLimits?.credits;
-        if(!primary||!Number.isFinite(primary.usedPercent)||primary.usedPercent>=100||
-          (secondary&&(!Number.isFinite(secondary.usedPercent)||secondary.usedPercent>=100))||
-          credits?.hasCredits!==false||credits?.unlimited!==false){
-          throw Error('Could not verify remaining included Codex usage without paid credits. No turn was started.');
-        }
-        if(limits?.ordinaryUsageAllowed===false)throw Error('Codex reports no included usage. No turn was started.');
-        const serverList=await rpc.ask('mcpServerStatus/list',{limit:1});
-        if(!Array.isArray(serverList?.data)||serverList.data.length||serverList.nextCursor)throw Error('Codex has external tools configured. Workstreams did not start a read-only session.');
+        await requireIncludedCodex(rpc);
         const {thread}=await rpc.ask('thread/read',{threadId:id,includeTurns:false});
         if(!exact(thread,cwd,id)||!available(thread)||thread.modelProvider!=='openai')throw Error('The exact saved Codex session is no longer available. No turn was started.');
         const goal=await rpc.ask('thread/goal/get',{threadId:id});

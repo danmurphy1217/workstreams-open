@@ -5,6 +5,8 @@ import { safeClaudeEnv } from './agents.mjs';
 
 const execute=promisify(execFile);
 const includedUsage=['--settings','{"useG1Credits":false,"notifications":true}'];
+const nativeArgs=skipPermissions=>skipPermissions===true?
+  [...includedUsage,'--dangerously-skip-permissions']:[...includedUsage];
 const UUID=/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const exactPath=value=>{
   try{return realpathSync(value);}catch{return null;}
@@ -142,19 +144,20 @@ export function neonAdapter({enabled=false,command='agy'}={}) {
   }
   return {
     enabled,
+    nativePermissionBypass:true,
     list(cwd){return withDiscovery(cwd,null,(_,__,entries)=>entries);},
-    nativeStart(cwd){
+    nativeStart(cwd,{skipPermissions}={}){
       guard();
       if(exactPath(cwd)!==cwd)throw Error('The selected folder moved or is no longer accessible.');
-      return {command,args:includedUsage,cwd,attentionProtocol:'agy-osc9'};
+      return {command,args:nativeArgs(skipPermissions),cwd,attentionProtocol:'agy-osc9'};
     },
-    async nativeLaunch({cwd,id}){
+    async nativeLaunch({cwd,id},{skipPermissions}={}){
       if(!UUID.test(id??''))throw Error('Select a saved Antigravity conversation.');
       return withDiscovery(cwd,null,async (_,__,entries)=>{
         if(entries.find(x=>x.id===id)?.status!=='idle'||(await ownership(cwd)).get(id)!=='idle'){
           throw Error('The selected conversation is not idle in this exact folder. Close its original CLI first.');
         }
-        return {command,args:[...includedUsage,'--conversation',id],cwd,attentionProtocol:'agy-osc9'};
+        return {command,args:[...nativeArgs(skipPermissions),'--conversation',id],cwd,attentionProtocol:'agy-osc9'};
       });
     },
     async send({cwd,id},text,signal,onText){

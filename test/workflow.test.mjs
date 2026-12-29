@@ -23,6 +23,10 @@ test('in-browser creation rules reject stale or busy choices and resume without 
   assert.equal(data.title,'Existing eval session');
   assert.equal(data.sessionId,'s1');
   assert.equal(data.provider,'sample');
+  assert.ok(!Object.hasOwn(data,'nativeSkipPermissions'));
+  assert.equal(buildCreation({...args,skipPermissions:true}).nativeSkipPermissions,true);
+  assert.ok(!Object.hasOwn(buildCreation({...args,skipPermissions:true,
+    fields:{...fields,checkout:'demo',transport:'demo'}}),'nativeSkipPermissions'));
   assert.ok(!Object.hasOwn(data,'transport'));
   const worktree=buildCreation({...args,fields:{...fields,checkout:'worktree'}});
   assert.equal(worktree.baseHead,'base');
@@ -104,7 +108,7 @@ test('developer journey: preview and adopt, start isolated sibling, receive repl
   const page=await (await fetch(base)).text();
   assert.equal((page.match(/id="new"/g)??[]).length,1);
   assert.doesNotMatch(page,/id="resume-open"|id="resume-first"/);
-  assert.match(page,/id="workspace-path"[\s\S]*Start fresh[\s\S]*Resume a saved CLI conversation/);
+  assert.match(page,/id="start-choices"[\s\S]*Start a team[\s\S]*Resume a session[\s\S]*id="workspace-path"/);
   assert.match(page,/<details class="crew" id="crew">/);
   assert.equal((await fetch(base+'/workflow.js')).status,200);
   const manifest=await(await fetch(base+'/api/state')).json();
@@ -175,9 +179,9 @@ test('saved-session boundary preserves the actual input in the provider and the 
   }}});
   const core=createCore(demoRuntime,state,{sessions});
   const s=await core.connect({checkout:'folder',path:sample.cwd,provider:'sample',sessionId:'sample-released',title:'Resume fixture',goal:'Check saved messages'});
-  const text=' '+ 'A'.repeat(7995)+'END ';
-  assert.equal(text.length,8000);
-  assert.throws(()=>core.sendSession(s.id,text+'!'),/8,000 characters/);
+  const text=' '+ 'A'.repeat(21995)+'END ';
+  assert.equal(text.length,22000);
+  assert.throws(()=>core.sendSession(s.id,'x'.repeat(100001)),/100,000 characters/);
   assert.deepEqual(received,[]);
   await core.sendSession(s.id,text);
   assert.deepEqual(received,[text]);

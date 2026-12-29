@@ -69,8 +69,7 @@ byId('native-view').addEventListener('contextmenu',e=>{
     }
   });
 },true);
-const view=()=>document.getElementById('native-view');
-const note=()=>document.getElementById('native-note');
+const note=()=>document.getElementById(current?.executor?'executor-note':'native-note');
 export function closeTerminal(){
   const old=current;
   current=null;
@@ -78,15 +77,15 @@ export function closeTerminal(){
   old.observer.disconnect();
   old.socket.close();
   old.term.dispose();
-  view().replaceChildren();
-  view().hidden=true;
+  old.target.replaceChildren();
+  old.target.hidden=true;
   closeQuoteMenu();
   byId('native-quote-error').textContent='';
 }
-export function showTerminal(id){
+export function showTerminal(id,{executor=false}={}){
   if(current?.id===id&&current.socket.readyState<2){current.term.focus();return;}
   closeTerminal();
-  const target=view();
+  const target=byId(executor?'executor-view':'native-view');
   target.hidden=false;
   const term=new window.Terminal({fontFamily:'Menlo, monospace',fontSize:13,macOptionIsMeta:true,rightClickSelectsWord:false,scrollback:3000,cursorBlink:true,theme:{background:'#141d2b',foreground:'#e3eaf3',cursor:'#b5d3ff',selectionBackground:'#405372'}});
   term.open(target);
@@ -104,7 +103,7 @@ export function showTerminal(id){
   };
   const observer=new ResizeObserver(resize);
   observer.observe(target);
-  current={id,term,socket,observer};
+  current={id,term,socket,observer,target,executor};
   setPhase('connecting');
   term.onData(text=>{
     // Forward terminal input unchanged, including newlines and CLI key sequences.
@@ -112,7 +111,7 @@ export function showTerminal(id){
     for(let i=0;i<chars.length;i+=4000)send({type:'input',text:chars.slice(i,i+4000).join('')});
   });
   let exit=false;
-  socket.onopen=()=>{if(current?.socket!==socket)return;setPhase('connected');note().textContent='Native CLI · use its normal permission prompts. In Antigravity, Option+S opens the subagent board.';resize();term.focus();};
+  socket.onopen=()=>{if(current?.socket!==socket)return;setPhase('connected');note().textContent=executor?'Native Codex executor session · read-only checkout.':'Native CLI · use its normal permission prompts. In Antigravity, Option+S opens the subagent board.';resize();term.focus();};
   socket.onmessage=e=>{
     if(current?.socket!==socket)return;
     const m=JSON.parse(e.data);

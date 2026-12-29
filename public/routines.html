@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Routines · Workstreams</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  main.routines{max-width:900px;margin:0 auto;padding:1.5rem}
+  .routines table{width:100%;border-collapse:collapse}
+  .routines th,.routines td{text-align:left;padding:.4rem;border-bottom:1px solid #8884;vertical-align:top}
+  .routines form{display:grid;gap:.5rem;margin-top:1.5rem}
+  .routines label{display:grid;gap:.2rem}
+  .routines .blocker{color:#b00}
+</style>
+<script type="module" src="/routines.js"></script>
+</head>
+<body>
+<main class="routines">
+  <p><a href="/">← Workstreams</a> · <a href="/#inbox">Inbox</a></p>
+  <h1>Routines</h1>
+  <p>Routines start a normal managed run on schedule, with the same subscription and permission checks. Blocked routines show up in the Inbox.</p>
+  <p id="error" role="alert" hidden></p>
+  <table>
+    <thead><tr><th>Routine</th><th>Schedule</th><th>State</th><th>Next run</th><th>Last result</th><th></th></tr></thead>
+    <tbody id="rows"><tr><td colspan="6">Loading…</td></tr></tbody>
+  </table>
+  <form id="create">
+    <h2>New routine</h2>
+    <label>Title <input name="title" maxlength="100" required></label>
+    <label>Repository (absolute path) <input name="repo" required pattern="/.*"></label>
+    <label>Goal <textarea name="goal" required rows="3"></textarea></label>
+    <label>Checks (one per line: program then arguments, e.g. <code>node --test test/a.test.mjs</code>)
+      <textarea name="checks" required rows="3"></textarea></label>
+    <label>Schedule
+      <select name="kind"><option value="interval">Every N minutes</option><option value="daily">Daily at</option></select></label>
+    <label>Every (minutes, 15–10080) <input name="every" type="number" min="15" max="10080" value="1440"></label>
+    <label>Daily time (HH:MM, local) <input name="at" type="time" value="09:00"></label>
+    <label><input type="checkbox" name="confirm" required> I confirm this routine may start managed runs on my Claude subscription only (no paid usage), on this schedule, until I pause it.</label>
+    <p>New routines start paused. Choose Enable to schedule them.</p>
+    <button type="submit">Create routine</button>
+  </form>
+</main>
+</body>
+</html>

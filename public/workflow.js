@@ -5,7 +5,121 @@ export const streamFromHash=hash=>{
   return ID.test(value)?value:null;
 };
 
-export function buildCreation({fields, preview, provider, selectedSession, terminalId}) {
+export const managedFromHash=hash=>{
+  const match=/^#managed\/(.+)$/.exec(hash);
+  return match&&ID.test(match[1])?match[1]:null;
+};
+
+const PROFILE_ID=/^(?:default|p_[0-9a-f]{16})$/;
+
+export function buildManagedCreation({fields,preview}) {
+  const data=buildCreation({fields,preview});
+  if(!data.team)throw Error('Choose Start a team first.');
+  const limits={};
+  for(const [name,source,multiplier] of [
+    ['concurrency','managedConcurrency',1],['maxAgents','managedAgents',1],
+    ['elapsedMs','managedMinutes',60_000],['maxTurns','managedTurns',1],
+    ['maxTokens','managedTokens',1],['maxCostUsd','managedCost',1],
+    ['maxRetries','managedRetries',1],['leaseMs','managedLeaseMinutes',60_000],
+  ]){
+    const raw=String(fields[source]??'').trim();
+    if(!raw)continue;
+    const n=Number(raw);
+    if(!Number.isFinite(n)||n<0||(n===0&&name!=='maxRetries')||
+      (name!=='maxCostUsd'&&!Number.isSafeInteger(n*multiplier)))
+      throw Error('Use valid numbers for the run limits.');
+    limits[name]=n*multiplier;
+  }
+  const checks=String(fields.managedChecks??'').split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
+    let argv;
+    if(line.startsWith('[')){
+      try{argv=JSON.parse(line);}catch{throw Error('Use a valid JSON array for quoted arguments.');}
+    }else {
+      if(!/^[\w./:=@,%+ -]+$/.test(line))
+        throw Error('Use a simple command like npm test or a JSON array for special characters.');
+      argv=line.split(/ +/);
+    }
+    if(!Array.isArray(argv)||!argv.length||argv.some(x=>typeof x!=='string'||!x.trim()))
+      throw Error('Each check needs a command and optional arguments, all as strings.');
+    const [command,...args]=argv;
+    return {command,args};
+  });
+  if(!checks.length)throw Error('Add at least one verification command.');
+  const {title,goal,guidance,path}=data;
+  const models={};
+  for(const model of ['leadModel','implementorModel']){
+    if(!fields[model])continue;
+    if(!['sonnet','opus','haiku','fable'].includes(fields[model]))throw Error('Choose a supported Claude model.');
+    models[model]=fields[model];
+  }
+  let objective;
+  if(String(fields.managedObjective??'').trim()){
+    try{objective=JSON.parse(fields.managedObjective);}catch{throw Error('Measured target must be a JSON object.');}
+    if(!objective||typeof objective!=='object'||Array.isArray(objective))throw Error('Measured target must be a JSON object.');
+  }
+  if(Object.values(models).includes('fable')&&fields.fableIncludedConfirmed!=='on')throw Error('Confirm that Fable is included in your selected Claude seat.');
+  // The account profile is sent only when one was chosen; otherwise the request is unchanged.
+  const profile=typeof fields.accountProfile==='string'&&fields.accountProfile?fields.accountProfile:null;
+  if(profile!==null&&!PROFILE_ID.test(profile))throw Error('Choose a valid Claude account profile.');
+  return {title,goal,guidance,path,limits,checks,...models,...(fields.fableIncludedConfirmed==='on'?{fableIncludedConfirmed:true}:{}),...(objective?{objective}:{}),...(fields.managedIncludedOnly==='on'?{includedOnlyConfirmed:true}:{}),...(profile!==null?{profileId:profile}:{})};
+}
+
+export function managedInboxEntries(runs){
+  return runs.flatMap(run=>{
+    const decisions=Array.isArray(run.decisions)?run.decisions:[];
+    const pending=decisions.filter(d=>d&&(d.status==='pending'||(!d.status&&!d.choice&&!d.resolvedAt)));
+    if(pending.length)return pending.map(d=>({run,decision:d,kind:'decision'}));
+    return ['review','ready_for_review'].includes(run.status)?[{run,kind:'review'}]:
+      ['blocked','failed','interrupted','quota'].includes(run.status)?[{run,kind:'blocked'}]:[];
+  });
+}
+
+// ---- Claude account profiles (display only; derived from profile status and run.profileId/profileLabel/providerAccount.plan) ----
+const PLAN_LABELS={team:'Team',pro:'Pro',max:'Max',ultra:'Ultra'};
+export const planLabel=plan=>PLAN_LABELS[plan]??null;
+const isDefaultProfile=run=>run?.profileId==null||run.profileId===''||run.profileId==='default';
+
+export function accountProfileName(profile){
+  if(!profile||profile.kind==='default'||profile.id==='default')return 'Default (native login)';
+  return typeof profile.label==='string'&&profile.label?profile.label:'Named profile';
+}
+/** Short status: 'Signed in · Team · <workspaceLabel>', 'Signed out', 'Not eligible' or 'Not checked yet'. */
+export function accountProfileStatus(profile){
+  if(!profile||typeof profile!=='object')return 'Not checked yet';
+  if(profile.loggedIn==null&&!profile.checkedAt)return 'Not checked yet';
+  if(profile.loggedIn!==true)return 'Signed out';
+  if(profile.eligible!==true)return 'Not eligible';
+  return ['Signed in',planLabel(profile.plan),typeof profile.workspaceLabel==='string'&&profile.workspaceLabel?profile.workspaceLabel:null].filter(Boolean).join(' · ');
+}
+export function accountProfileOption(profile){
+  return accountProfileName(profile)+' — '+accountProfileStatus(profile);
+}
+/** {label:'Account', text:'<profile> · <plan>'} for a run. Never uses emails or fingerprints. */
+export function runAccountFact(run){
+  if(!run||typeof run!=='object')return null;
+  const name=isDefaultProfile(run)?'Default (native login)':(typeof run.profileLabel==='string'&&run.profileLabel?run.profileLabel:'Named profile');
+  const plan=planLabel(run.providerAccount?.plan);
+  return {label:'Account',text:name+(plan?' · '+plan:'')};
+}
+export const runAccountLine=run=>{const fact=runAccountFact(run);return fact?'Account: '+fact.text:'';};
+
+const WRONG_ACCOUNT=/different account|switch back|sign the default|personal Claude subscription|not signed in/i;
+const LIVE_RUN=new Set(['planning','working','waiting','verifying']);
+/** Guidance when a run stopped because the active Claude account no longer matches its pinned account. */
+export function wrongAccountGuidance(run,runs=[]){
+  if(!run||!['failed','paused'].includes(run.status)||!WRONG_ACCOUNT.test(String(run.reason??'')))return null;
+  if(!isDefaultProfile(run)){
+    const label=typeof run.profileLabel==='string'&&run.profileLabel?run.profileLabel:run.profileId;
+    return {kind:'named',profileId:run.profileId,
+      text:'This team is pinned to profile '+label+'. Sign that profile back in (Manage Claude accounts → copy its sign-in command), then Resume.'};
+  }
+  const others=(Array.isArray(runs)?runs:[]).filter(r=>r&&r.id!==run.id&&LIVE_RUN.has(r.status)&&isDefaultProfile(r)).length;
+  return {kind:'default',otherDefaultRuns:others,
+    text:'This team was created under the default Claude Code login. Sign the default login back into that account (claude auth login), confirm included-only usage, then Resume. Named profiles cannot resume this session. Wait until no other default-login team is running.',
+    note:others?others+' other default-login team'+(others===1?' is':'s are')+' running now.':'No other default-login team is running now.'};
+}
+
+export function buildCreation({fields, preview, provider, selectedSession, terminalId, skipPermissions=false, allowTeamCredits=false}) {
   const data={...fields};
   const rawPath=(fields.path??'').trim();
   data.path=rawPath;
@@ -18,7 +132,12 @@ export function buildCreation({fields, preview, provider, selectedSession, termi
     data.expectedRoot=preview.value.root;
     data.expectedBranch=preview.value.branch??null;
   }
-  if(data.transport==='native'){
+  if(data.transport==='team'){
+    if(data.checkout!=='worktree')throw Error('Teams require a separate Git worktree.');
+    data.team=true;
+    if(allowTeamCredits===true)data.teamAllowCredits=true;
+    delete data.transport;
+  }else if(data.transport==='native'){
     if(!provider||!['folder','worktree'].includes(data.checkout))throw Error('Choose a CLI and a local checkout.');
     data.nativeProvider=provider;
     delete data.transport;
@@ -29,12 +148,13 @@ export function buildCreation({fields, preview, provider, selectedSession, termi
     data.provider=provider;
     data.sessionId=selectedSession.id;
     data.title=data.title?.trim()||selectedSession.title||'Imported conversation';
-    data.goal=data.goal?.trim()||'Continue the existing conversation in its original checkout.';
+    data.goal=data.goal?.trim()?data.goal:'Continue the existing conversation in its original checkout.';
     delete data.transport;
   }else if(data.checkout==='folder'&&data.transport){
     if(!terminalId)throw Error('Choose the existing terminal or switch to None.');
     data.terminalId=terminalId;
   }else delete data.transport;
+  if(skipPermissions===true&&(data.nativeProvider||data.sessionId))data.nativeSkipPermissions=true;
   return data;
 }
 
@@ -51,7 +171,7 @@ export function attentionItems(streams,{demoMode=false}={}){
       id:s.id,title:s.title,reason:native[0],target:'native-view'
     }];
     if(!['decision','review'].includes(s.status))return [];
-    const demo=demoMode&&!s.session&&!s.nativeProvider&&!s.terminal;
+    const demo=demoMode&&!s.team&&!s.session&&!s.nativeProvider&&!s.terminal;
     return [{
       id:s.id,title:s.title,
       reason:(s.status==='decision'?'Decision needed':'Ready for review')+(demo?' · Demo':''),
@@ -89,7 +209,7 @@ export function inboxEntries(streams,options={}){
 export function inboxHistory(streams,{demoMode=false}={}){
   return streams.flatMap(s=>{
     if(s.session||s.nativeProvider||s.terminal)return [];
-    const base={id:s.id,title:s.title,revision:s.revision,demo:demoMode};
+    const base={id:s.id,title:s.title,revision:s.revision,demo:demoMode&&!s.team};
     const decisions=(s.brief?.decisions??[]).map(d=>({...base,at:d.resolvedAt,outcome:d.decision==='approve'?'Approved':'Kept original direction',text:d.approach}));
     const reviews=(s.timeline??[]).filter(e=>e.from==='you'&&e.text==='Marked done.');
     const evidence=[...(s.evidenceHistory??[]),...(s.evidence?[s.evidence]:[])];
