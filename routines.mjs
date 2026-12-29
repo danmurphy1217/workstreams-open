@@ -1,3 +1,4 @@
+import {normalizeChecks} from './verification-checks.mjs';
 import {userText} from './user-text.mjs';
 // Recurring and event-triggered managed work. Dependency-free core: node: builtins only.
 // A routine never starts a model directly. It calls an injected `start`
@@ -62,14 +63,7 @@ export function nextRunAfter(schedule, now) {
 }
 
 function checks(value) {
-  if (!Array.isArray(value) || !value.length || value.length > 8) throw Error('Add one to eight verification checks.');
-  return value.map(c => {
-    if (!c || typeof c !== 'object' || !Array.isArray(c.args) || c.args.length > 30 ||
-        c.args.some(a => typeof a !== 'string' || a.length > 400 || a.includes('\0'))) {
-      throw Error('Checks require a program and an argument list.');
-    }
-    return { command: text(c.command, 'check command', 120), args: c.args.slice() };
-  });
+  return normalizeChecks(value,{max:8,required:true});
 }
 
 export function validateProjectId(value) {

@@ -1,3 +1,4 @@
+import {repoRootSandboxCheck} from './verification-checks.mjs';
 // Wiring for Boris's operating model. Dependency-free (node: builtins plus the
 // core modules), so it is testable without node_modules. It does not
 // re-implement the core modules; it connects them to the managed runtime, the
@@ -31,7 +32,7 @@ const SHA=/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const VERIFY_PROGRAMS=new Set(['node','npm','pnpm','yarn','bun','python','python3','pytest','go','cargo','swift','make','xcodebuild','ruby','bundle']);
 const MAX_RUN_CHECKS=8;
 const copy=structuredClone;
-const sameCheck=(a,b)=>a.command===b.command&&a.args.length===b.args.length&&a.args.every((x,i)=>x===b.args[i]);
+const sameCheck=(a,b)=>repoRootSandboxCheck(a)&&repoRootSandboxCheck(b)&&a.command===b.command&&a.args.length===b.args.length&&a.args.every((x,i)=>x===b.args[i]);
 const notFound=message=>Object.assign(Error(message),{status:404});
 const real=p=>{try{return realpathSync(p);}catch{return p;}};
 
@@ -66,7 +67,7 @@ export function artifactDocuments(docs){
 
 /** Steward evidence name for a check ({command,args}); fits the steward's name alphabet. */
 export function checkName(c){
-  const n=[c.command,...(c.args??[])].join(' ').replace(/[^A-Za-z0-9 ._:/@()+-]/g,'_').trim().slice(0,120);
+  const n=[...(c.execution==='host'?['owner-host']:[]),...(c.cwd?[c.cwd+':']:[]),c.command,...(c.args??[])].join(' ').replace(/[^A-Za-z0-9 ._:/@()+-]/g,'_').trim().slice(0,120);
   return n||'check';
 }
 /** Landed files that are explanatory artifacts: any path with an `artifacts` directory and an allowed type. */
@@ -195,7 +196,7 @@ export function makeBoris({store,git=null,owner='local',clock=Date.now,env={},ar
         run.toolContext=tools.describe(p.id).map(a=>({id:a.id,name:a.name,kind:a.kind,capabilities:a.capabilities.map(c=>c.name)}));
       }
       const pol=p?policy.get(p.id):{checks:[]};
-      const named=run.checks.map((c,i)=>({id:pol.checks.find(x=>sameCheck(x,c))?.name??'check-'+(i+1),command:c.command,args:c.args.slice()}));
+      const named=run.checks.flatMap((c,i)=>repoRootSandboxCheck(c)?[{id:pol.checks.find(x=>sameCheck(x,c))?.name??'check-'+(i+1),command:c.command,args:c.args.slice()}]:[]);
       run.capabilities=verificationCapabilities({policy:{checks:named},principles:run.repoPrinciples,
         evaluate:(command,args)=>hardDeny(command,args,{role:'implementor'})?'deny':'allow'});
       if(ctx?.objective){
@@ -232,13 +233,15 @@ export function makeBoris({store,git=null,owner='local',clock=Date.now,env={},ar
       if(!SHA.test(evidence?.head??''))return null;
       const id=run.id,sha=evidence.head;
       const names=run.checks.map(checkName);
-      if(!(await steward.listProjects()).includes(id))await steward.configureProject(id,{repo:run.root,requiredChecks:[...new Set(names)]});
+      const requiredChecks=[...new Set(names)];
+      if(!(await steward.listProjects()).includes(id)||JSON.stringify((await steward.getStatus(id)).requiredChecks)!==JSON.stringify(requiredChecks))
+        await steward.configureProject(id,{repo:run.root,requiredChecks});
       await steward.setCandidate(id,{sha});
       for(const c of evidence.checks??[]){
         const exit=Number.isSafeInteger(c.exitCode)?c.exitCode:null;
         await steward.recordEvidence(id,{sha,kind:'test',name:checkName(c),command:String(c.command).slice(0,200),args:c.args,
           exitCode:exit,...(exit===null?{status:'error'}:{}),output:typeof c.output==='string'?c.output:null,
-          source:'integrated-check',observedAt:clock()});
+          source:c.source==='owner-host-receipt'?'owner-host-receipt':'integrated-check',observedAt:clock()});
       }
       const v=await steward.evaluate(id),status=await steward.getStatus(id);
       const out={sha,verdict:v?.verdict??null,reasons:v?.reasons??[],openRepairs:status.openRepairs,

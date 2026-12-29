@@ -857,3 +857,81 @@ test('explicit scope approval can increase total implementors without changing o
   assert.equal(f.current(id).decisions[0].status,'approved');
   assert.ok(f.runtime.detail(id).events.some(e=>e.type==='implementor_limit_increased'&&e.data.maxAgents===6));
 });
+
+test('owner HTTP replaces a legacy invalid check and attaches exact host receipts without changing the pending decision or account',async t=>{
+  let turns=0,workerCommands=[];
+  const driver=async({agent,tools:{invoke},limits})=>{
+    if(agent.role==='lead'){
+      if(++turns===1){
+        await assert.rejects(invoke('verification-result',{confirmed:true}),/not available|not allowed|Unknown|not authorized/i);
+        await invoke('request_decision',{kind:'acceptance',text:'Resolve Ruby verification environment.'});
+      }else await invoke('complete_goal',{text:'Owner independently verified the exact integrated revision.'});
+    }else workerCommands=limits.commands;
+    return done();
+  };
+  const f=fixture(t,driver,{seed:root=>{mkdirSync(join(root,'dire'));writeFileSync(join(root,'dire','Gemfile'),'# fixture\n');}});
+  const srv=makeServer(createCore(demoRuntime,join(f.d,'state.json')),demoRuntime,{managed:f.runtime});
+  await new Promise(r=>srv.listen(0,'127.0.0.1',r));t.after(()=>srv.close());
+  const base='http://127.0.0.1:'+srv.address().port;
+  const post=(path,body,origin=base)=>fetch(base+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  const old=[{command:'direnv',args:['exec','.','env','-C','dire','bundle','exec','rspec','spec/example_spec.rb']}];
+  const input={title:'Ruby fixture',goal:'Check Ruby',path:f.root,checks:old};
+  const rejected=await post('/api/managed/runs',input);
+  assert.equal(rejected.status,400);assert.match((await rejected.json()).error,/allowed test command/);
+  assert.equal(f.runtime.list().length,0);assert.equal(turns,0);
+  // An existing run already admitted by an older runtime is replaceable.
+  const created=await f.create();
+  await until(()=>f.current(created.id).status==='decision');
+  await until(()=>f.current(created.id).agents[0].status==='idle');
+  const original=f.current(created.id);
+  f.runtime.close();
+  f.store.save({...original,checks:old});
+  const rt=makeManagedRuntime({store:f.store,provider:{run:driver},git:f.git,timers:false});
+  t.after(()=>rt.close());
+  const srv2=makeServer(createCore(demoRuntime,join(f.d,'state2.json')),demoRuntime,{managed:rt});
+  await new Promise(r=>srv2.listen(0,'127.0.0.1',r));t.after(()=>srv2.close());
+  const base2='http://127.0.0.1:'+srv2.address().port, route='/api/managed/runs/'+created.id;
+  const owner=(suffix,body,origin=base2)=>fetch(base2+route+suffix,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
+  const contract=await (await fetch(base2+route+'/verification')).json();
+  assert.deepEqual(contract.checks,old);assert.equal(contract.clean,true);assert.equal(contract.editable,true);
+  const checks=[{command:'bundle',args:['exec','rspec','spec/example_spec.rb'],cwd:'dire',execution:'host'}];
+  const change={head:contract.head,previousChecks:old,checks,confirmed:true,reason:'Use explicit owner-host Ruby verification in dire.'};
+  assert.equal((await owner('/checks',change,'http://example.invalid')).status,403);
+  assert.equal((await owner('/checks',{...change,confirmed:false})).status,400);
+  assert.equal((await owner('/checks',{...change,head:'0'.repeat(40)})).status,400);
+  assert.equal((await owner('/checks',{...change,previousChecks:[command]})).status,400);
+  const success=await owner('/checks',change);assert.equal(success.status,200);
+  const changed=await success.json();
+  assert.deepEqual(changed.checks,checks);assert.deepEqual(changed.decisions,original.decisions);
+  assert.equal(changed.status,'decision');assert.deepEqual(changed.providerAccount,original.providerAccount);
+  assert.equal(changed.includedOnlyConfirmed,original.includedOnlyConfirmed);
+  const result={check:1,command:'bundle',args:checks[0].args,cwd:'dire',exitCode:0,output:'3 examples, 0 failures'};
+  const receipt={head:contract.head,confirmed:true,environment:'Pinned Ruby, disposable local test database, no live calls.',results:[result]};
+  assert.equal((await owner('/verification-result',{...receipt,head:'0'.repeat(40)})).status,400);
+  assert.equal((await owner('/verification-result',{...receipt,results:[{...result,cwd:'other'}]})).status,400);
+  assert.equal((await owner('/verification-result',{...receipt,results:[{...result,exitCode:1}]})).status,400);
+  assert.equal((await owner('/verification-result',{...receipt,results:[{...result,output:'ANTHROPIC_API_KEY=sk-ant-abcdefghijklmno'}]})).status,400);
+  assert.equal((await owner('/verification-result',receipt,'http://example.invalid')).status,403);
+  const actual=await owner('/verification-result',receipt);assert.equal(actual.status,200);
+  assert.equal((await actual.json()).status,'decision');assert.equal(turns,1);
+  const choice=await owner('/decision',{id:original.decisions[0].id,choice:'approve'});assert.equal(choice.status,200);
+  const completed=await until(()=>rt.peek(created.id).status==='done'&&rt.peek(created.id));
+  assert.equal(completed.completion.head,contract.head);
+  assert.equal(completed.evidence.checks[0].source,'owner-host-receipt');
+  assert.equal(completed.evidence.checks[0].runtimeExecuted,false);
+  assert.equal(completed.evidence.checks[0].backend,'owner-host');
+  assert.deepEqual(workerCommands,[]);
+  assert.ok(rt.detail(created.id).events.some(e=>e.type==='verification_checks_replaced'));
+  assert.ok(rt.detail(created.id).events.some(e=>e.type==='owner_host_verification_received'));
+});
+
+test('missing owner-host receipt blocks without executing any check or retrying inference',async t=>{
+  let calls=0,turns=0;
+  const f=fixture(t,async({tools:{invoke}})=>{turns++;await invoke('complete_goal',{text:'Verify the result.'});return done();},
+    {checker:async()=>{calls++;return {exitCode:0,passed:true,output:'must not run'};}});
+  const created=await f.create({checks:[{command:'ruby',args:['-v'],execution:'host'}]});
+  const run=await until(()=>f.current(created.id).status==='blocked'&&f.current(created.id));
+  assert.equal(run.evidence.ok,false);assert.equal(run.evidence.environmentBlocked,true);
+  assert.deepEqual(run.evidence.missingHostChecks,[1]);assert.equal(run.completion,undefined);
+  assert.equal(calls,0);assert.equal(turns,1);
+});

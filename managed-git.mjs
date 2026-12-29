@@ -4,11 +4,11 @@ import {dirname, isAbsolute, join, sep} from 'node:path';
 import {homedir} from 'node:os';
 import {selectSandboxBackend} from './managed-sandbox.mjs';
 import {preflightSrt,runSrtCommand} from './managed-srt.mjs';
+import {normalizeChecks,hostCheck,matchingHostReceipt} from './verification-checks.mjs';
 
 const idPattern = /^[a-zA-Z0-9_-]{1,72}$/;
 const hashPattern = /^[0-9a-f]{40,64}$/;
 const limit = 4 * 1024 * 1024;
-const testPrograms = new Set(['node','npm','pnpm','yarn','bun','python','python3','pytest','go','cargo','swift','make','xcodebuild','ruby','bundle']);
 const controlledEnv = () => ({
   PATH:process.env.PATH??'/usr/bin:/bin',
   LANG:'en_US.UTF-8', GIT_CONFIG_GLOBAL:'/dev/null', GIT_CONFIG_NOSYSTEM:'1',
@@ -52,15 +52,11 @@ function validateHash(value){
   if(typeof value!=='string'||!hashPattern.test(value))throw Error('Invalid managed Git base.');
 }
 const clean = cwd => line(cwd,'status','--porcelain','--untracked-files=all') === '';
-const countLimit=12;
-function checkedCommands(checks){
-  if(!Array.isArray(checks)||checks.length>countLimit)throw Error('Choose up to '+countLimit+' independent verification checks.');
-  return checks.map(x=>{
-    if(!x||!testPrograms.has(x.command)||!Array.isArray(x.args)||x.args.length>40||
-      x.args.some(arg=>typeof arg!=='string'||arg.length>512||/[\u0000-\u001f\u007f]/.test(arg)))
-      throw Error('Verification needs an allowed test command and a plain argument list, not a shell command.');
-    return {command:x.command,args:[...x.args]};
-  });
+function checkDirectory(root,check){
+  const requested=join(root,check.cwd??'.');
+  if(realpathSync(requested)!==requested||!lstatSync(requested).isDirectory()||
+    (requested!==root&&!requested.startsWith(root+sep)))throw Error('Verification cwd is not a real directory inside the detached checkout.');
+  return requested;
 }
 function isolatedCheck(cwd, scratch, check, signal, timeoutMs){
   return new Promise(resolveCheck=>{
@@ -209,11 +205,16 @@ export function makeManagedGit({directory,runCheck,backend,srt,prepareVerificati
     return {...details,head:head(target),status:'landed',conflicts:[],diff:patch,diffTruncated:diff.length>60_000};
   }
   async function verify(run,checks,signal){
-    const selected=checkedCommands(checks);
+    const selected=normalizeChecks(checks);
     const target=assertCheckout(run);
     if(!clean(target))throw Error('Independent verification needs a clean managed integration checkout.');
     const evidence=inspect(run);
     if(!selected.length)return {...evidence,ok:false,checks:[],reason:'No independent verification checks were specified.'};
+    // An explicit owner-host check must have a matching successful receipt for this
+    // exact revision. Free-text host requests and agent reports cannot satisfy it.
+    const missingHostChecks=selected.flatMap((check,i)=>hostCheck(check)&&!matchingHostReceipt(run,evidence.head,check,i+1)?[i+1]:[]);
+    if(missingHostChecks.length)return {...evidence,ok:false,checks:[],environmentBlocked:true,missingHostChecks,
+      reason:'Awaiting exact owner-host verification receipts for check(s): '+missingHostChecks.join(', ')+'. No checks were executed.'};
     const directory=mkdtempSync(join(folder(run),'verify-'));
     const cwd=join(directory,'checkout'), scratch=join(directory,'scratch');
     let added=false;
@@ -223,15 +224,24 @@ export function makeManagedGit({directory,runCheck,backend,srt,prepareVerificati
       git(target,'worktree','add','--detach','--',cwd,evidence.head);
       added=true;
       let environment=null;
-      if(prepareVerification){
+      if(prepareVerification&&selected.some(c=>!hostCheck(c))){
         try{environment=await prepareVerification(run,cwd,scratch,evidence);}
         catch(error){return {...evidence,ok:false,checks:[],environmentBlocked:true,reason:String(error?.message??error).slice(0,600)};}
       }
-      for(const check of selected){
+      for(const [index,check] of selected.entries()){
         if(signal?.aborted)break;
-        const result=await runCheck(cwd,scratch,check,signal,Math.min(120_000,run.limits?.maxElapsedMs??120_000),environment);
-        outcomes.push({...check,...result,independent:true});
-        if(!result.passed)break;
+        let checkCwd;
+        try{checkCwd=checkDirectory(cwd,check);}
+        catch(error){return {...evidence,ok:false,checks:outcomes,environmentBlocked:true,reason:'Verification cwd unavailable: '+String(error?.message??error).slice(0,400)};}
+        if(hostCheck(check)){
+          const receipt=matchingHostReceipt(run,evidence.head,check,index+1);
+          outcomes.push({...check,exitCode:0,passed:true,output:receipt.output,environment:receipt.environment,
+            receiptAt:receipt.at,source:receipt.source,runtimeExecuted:false,backend:'owner-host',independent:true});
+        }else{
+          const result=await runCheck(checkCwd,scratch,{command:check.command,args:check.args},signal,Math.min(120_000,run.limits?.maxElapsedMs??120_000),environment);
+          outcomes.push({...check,...result,runtimeExecuted:true,independent:true});
+          if(!result.passed)break;
+        }
       }
     }finally{
       if(added)git(target,'worktree','remove','--force','--',cwd);

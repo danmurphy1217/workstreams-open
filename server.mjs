@@ -97,6 +97,11 @@ export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineR
       try{return send(200,managed.detail(managedDetail[1]));}
       catch(err){return send(404,{error:err.message});}
     }
+    const managedVerification=/^\/api\/managed\/runs\/([a-f0-9-]{36})\/verification$/.exec(path);
+    if(managed&&req.method==='GET'&&managedVerification){
+      try{return send(200,await managed.verification(managedVerification[1]));}
+      catch(err){return send(400,{error:err.message});}
+    }
     const managedSession=/^\/api\/managed\/runs\/([a-f0-9-]{36})\/agents\/([a-f0-9-]{36})\/session$/.exec(path);
     if(managed&&req.method==='GET'&&managedSession){
       try{
@@ -124,7 +129,7 @@ export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineR
       // Account profile create/refresh: human-only, behind the exact loopback Origin check above.
       if(managed&&accounts){const out=await accounts('POST',path,data);if(out)return send(out.status,out.body);}
       if(managed&&path==='/api/managed/runs')return send(201,await managed.create(data));
-      const managedAction=/^\/api\/managed\/runs\/([a-f0-9-]{36})\/(pause|resume|stop|direction|decision|accept|access|host-result)$/.exec(path);
+      const managedAction=/^\/api\/managed\/runs\/([a-f0-9-]{36})\/(pause|resume|stop|direction|decision|accept|access|host-result|checks|verification-result)$/.exec(path);
       if(managed&&managedAction)return send(200,await managed.action(managedAction[1],managedAction[2],data));
       if(path==='/api/streams') return send(201,data.sessionId?await core.connect(data):core.create(data));
       if(path==='/api/saved-sessions') return send(200,await core.conversations(data.path,data.provider));

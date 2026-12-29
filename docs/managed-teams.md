@@ -14,6 +14,22 @@ The lead wakes when a worker lands, blocks, fails or loses its lease, when a hum
 
 Only a human-approved command can serve as an independent verification check. It runs on a detached, disposable view of the integrated head. The report separates worker claims from checks, exit status and output, and captures base, integrated head, changed files, diff, untracked candidate files, and producing agent. Failed or absent checks do not produce a ready-for-review status. A failed check wakes the lead with revision-specific evidence for a repair assignment. A changed integration head or dirty checkout invalidates a prior result; review acceptance checks that the exact verified head is still current and clean. The lead is woken on a bounded no-progress retry and unresolved work is an explicit Inbox blocker rather than an indefinite wait. New user direction after review reopens verification. Accepting a checkpoint review records its exact revision and wakes the lead to continue; it never changes the run to Done. Only the lead's explicit `complete_goal` request, after open work and required acceptance are resolved, followed by a fresh independent pass on the exact clean integrated revision, records goal completion. No review or goal completion modifies the original branch, merges, or publishes. A model's completion statement is not evidence for work outside the configured independent checks. The lead must escalate unverified required criteria rather than claiming them complete.
 
+Checks are validated before agent launch, with an explicit repository-relative
+`cwd` rather than shell wrappers such as `direnv` or `env -C`. Sandbox checks
+still run in disposable detached checkouts with existing confinement. When real
+verification needs a local database that cannot run inside the offline sandbox,
+the owner may explicitly designate an exact check as `execution: "host"`.
+The owner independently runs it on the exact clean revision in a disposable,
+test-only environment and records the exact successful result under
+**Details → Changes → Owner verification settings**. Workstreams never runs an
+owner-host check, and its evidence explicitly identifies the owner-host receipt
+rather than a sandbox execution. Missing or stale receipts block verification.
+For stalled legacy teams, the same panel permits replacing an invalid approved
+check contract without changing the account, existing decisions or worktrees.
+See [agent-cli.md](agent-cli.md#owner-verification-repair-human-only) for exact
+syntax and the human-only CLI. Only normal lead completion plus verification of
+all approved checks can mark Done.
+
 SQLite keeps run snapshots, event history, decisions, and claims. Restart marks in-flight agents interrupted and releases their claims; it does not start agents automatically. An intact session ID can be reused when the lead resumes an agent. The main conversation persists completed lead replies and human direction in the event journal. Inspect native session opens the exact agent's local transcript read-only through the SDK, without an inference call; it shows text and tool activity, not hidden reasoning. The embedded interactive terminal is not part of managed Claude; after safely stopping the managed agent, native session resume remains a separate path. Existing native session features and Codex executor drill-down remain available.
 
 Elapsed time, concurrency, attempts and invocation entry are bounded. Reported model turns, tokens and estimated cost are accumulated from provider telemetry; token usage may arrive at the end of an invocation. An estimate is not a provider bill, and this is not a billing control. A quota or billing error stops the run without retrying on another provider.

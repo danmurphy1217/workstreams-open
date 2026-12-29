@@ -32,7 +32,11 @@ export function buildManagedCreation({fields,preview}) {
   }
   const checks=String(fields.managedChecks??'').split('\n').map(x=>x.trim()).filter(Boolean).map(line=>{
     let argv;
-    if(line.startsWith('[')){
+    if(line.startsWith('{')){
+      let c;try{c=JSON.parse(line);}catch{throw Error('Use a valid JSON check object.');}
+      if(!c||typeof c.command!=='string'||!Array.isArray(c.args)||c.args.some(x=>typeof x!=='string'))throw Error('Use command, args, optional cwd and execution.');
+      return c;
+    }else if(line.startsWith('[')){
       try{argv=JSON.parse(line);}catch{throw Error('Use a valid JSON array for quoted arguments.');}
     }else {
       if(!/^[\w./:=@,%+ -]+$/.test(line))

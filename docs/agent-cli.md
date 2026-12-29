@@ -72,7 +72,7 @@ workstreams start --goal-file goal.md --check '["node","--test"]' [--check '["np
 ```
 
 - Goal: exactly one of `--goal <text>`, `--goal-file <path>` or `--goal-stdin`.
-- `--check '<JSON string array>'`: required at least once and repeatable. The array is not parsed by a shell.
+- `--check`: required at least once and repeatable. Accepts a JSON array or a check object with `command`, `args`, optional repo-relative `cwd`, and optional `execution: 'host'`. No shell parsing. See owner-host verification below.
 - Optional: `--repo <path>`, `--title`, `--guidance`, `--lead-model`, `--implementor-model`, `--account`.
 - `--repo` defaults to `git rev-parse --show-toplevel` in the current directory. The team works from committed HEAD.
 - Models: `sonnet`, `opus`, `haiku` or `fable`. The lead defaults to `fable` if the config confirms Fable is included, otherwise `opus`. Implementors default to `opus`.
@@ -131,3 +131,52 @@ Polls every 2 s. The timeout defaults to 60 s; the allowed range is 1 to 86400. 
 | 3 | `wait` timed out while the run is still working |
 
 Not verified: behaviour against a live host and real subscription, including real named-profile logins. The host verifies this; the CLI tests use injected fixtures only.
+
+
+### Owner verification repair (human-only)
+
+The CLI and app reject shell wrappers such as `direnv exec` before launching a
+team. Express a subdirectory explicitly instead. For isolated sandbox tests use
+`--check '{"command":"bundle","args":["exec","rspec"],"cwd":"dire"}'` if the
+required toolchain and dependencies are prepared. A Ruby test requiring a local
+Postgres instance is different: the SRT verifier does not grant database IPC or
+network rights. With owner approval, declare it as
+`--check '{"command":"bundle","args":["exec","rspec","spec/example_spec.rb"],"cwd":"dire","execution":"host"}'`.
+It is not executed by the app or agents; the owner independently runs and
+attests to the exact command in a disposable test-only environment. Never use a
+production DB or provider credentials.
+
+For an existing paused, blocked, failed or decision-pending team use
+**Details → Changes → Owner verification settings**, or the human-only CLI
+commands below. Do not let agents call the two mutating verbs.
+
+```sh
+workstreams verification <run-id>
+workstreams replace-checks <run-id> --file replacement.json --confirm-owner
+workstreams record-host-verification <run-id> --file receipt.json --confirm-owner
+```
+
+The first command returns the current clean revision, approved checks and
+whether editing is possible. The replacement file must contain the exact
+`head`, `previousChecks` array as returned, full replacement `checks` array,
+and `reason`. No empty replacement, no optimization-check replacement, and no
+changing billing, permissions or account. The previous contract is journaled,
+old verification evidence becomes stale, and pending decisions are preserved.
+
+The receipt file contains the exact `head`, a sanitized `environment`
+description (pinned toolchain and isolated test database), and a `results` array
+with each successful host check's 1-based `check` number, `command`, `args`,
+`cwd`, actual `exitCode: 0`, and bounded sanitized `output`. Do not include API
+keys, database passwords or full environment dumps. Record only results
+actually executed independently against that revision; the receipt is an owner
+attestation, not a runtime execution proof. A missing, mismatched, failed or
+stale receipt cannot pass verification. Sandbox checks still execute normally.
+A run is not resumed or marked complete by these operations: resolve any existing
+decision or Resume explicitly, then the lead must request normal goal completion.
+
+Local HTTP equivalents are read-only GET
+`/api/managed/runs/<id>/verification`, POST
+`/api/managed/runs/<id>/checks` and POST
+`/api/managed/runs/<id>/verification-result` on the same loopback app Origin,
+with `confirmed:true` and `Content-Type: application/json` for POST. These
+human-owned routes are not SDK agent tools.

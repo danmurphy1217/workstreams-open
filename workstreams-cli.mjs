@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFile as nodeExecFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {normalizeCheck} from './verification-checks.mjs';
 
 export const DEFAULT_PORT = 4320;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -35,6 +36,10 @@ Commands:
   status <uuid>                         Summarize a run.
   message <uuid> --text <text>          Send direction to the run lead.
   wait <uuid> [--timeout <seconds>]     Poll until done (0), attention (2) or timeout (3). Default 60s.
+  verification <uuid>                  Read the exact revision and approved checks.
+  replace-checks <uuid> --file <JSON> --confirm-owner
+  record-host-verification <uuid> --file <JSON> --confirm-owner
+                                        Human-only: replace the contract or record an actual host receipt.
 
 Every command except help also accepts --account <name> to use the owner config for a named
 Claude account (~/.config/workstreams/accounts/<name>.json) instead of the default config.
@@ -183,12 +188,13 @@ function requireUuid(value, label = 'run id') {
 }
 
 export function parseCheck(text) {
-  let arr;
-  try { arr = JSON.parse(text); } catch { throw new CliError('--check must be a JSON array of strings, e.g. --check \'["node","--test"]\'.'); }
-  if (!Array.isArray(arr) || arr.length === 0 || !arr.every(s => typeof s === 'string' && s.length > 0)) {
-    throw new CliError('--check must be a non-empty JSON array of non-empty strings, e.g. --check \'["node","--test"]\'.');
+  let value;
+  try { value=JSON.parse(text); } catch { throw new CliError('--check must be a JSON array of strings or a check object with command and args.'); }
+  if(Array.isArray(value)){
+    if(!value.length||!value.every(s=>typeof s==='string'&&s.length))throw new CliError('--check must be a non-empty JSON array of non-empty strings.');
+    value={command:value[0],args:value.slice(1)};
   }
-  return { command: arr[0], args: arr.slice(1) };
+  try{return normalizeCheck(value);}catch(err){throw new CliError(err.message);}
 }
 
 // --account <name> selects ~/.config/workstreams/accounts/<name>.json; otherwise the default config path.
@@ -394,6 +400,18 @@ function configFromRun(run, id, now) {
 
 const configProfile = cfg => (cfg.version === 2 ? { id: cfg.profileId, label: cfg.profileLabel } : null);
 
+async function ownerVerificationAction(args,deps,action){
+  const {opts,pos}=parseArgs(args,{flags:{file:'value','confirm-owner':'bool',account:'value'},positionals:1});
+  const id=requireUuid(pos[0]);loadConfig(configPath(deps,opts.account));
+  if(opts['confirm-owner']!==true||!opts.file)throw new CliError('Human-only operation: provide --file and --confirm-owner.');
+  const file=path.resolve(deps.cwd,opts.file);
+  let data;
+  try{if(fs.statSync(file).size>200000)throw Error('too big');data=JSON.parse(fs.readFileSync(file,'utf8'));}catch{throw new CliError('Read a bounded JSON owner verification file.');}
+  if(!data||typeof data!=='object'||Array.isArray(data))throw new CliError('Expected a JSON owner verification object.');
+  const run=await call(deps,{method:'POST',path:'/api/managed/runs/'+id+'/'+action,body:{...data,confirmed:true}});
+  return {out:{id:run.id,status:run.status}};
+}
+
 const commands = {
   async configure(args, deps, port) {
     const { opts } = parseArgs(args, { flags: { 'from-run': 'value', replace: 'bool', account: 'value' } });
@@ -486,6 +504,17 @@ const commands = {
     return { out: { id: run.id ?? id, status: run.status ?? null, state: run.status ? classifyRun(run) : null, url: runUrl(port, run.id ?? id), directionId, text: opts.text } };
   },
 
+  async verification(args,deps){
+    const {opts,pos}=parseArgs(args,{flags:{account:'value'},positionals:1});
+    const id=requireUuid(pos[0]);loadConfig(configPath(deps,opts.account));
+    return {out:await call(deps,{method:'GET',path:'/api/managed/runs/'+id+'/verification'})};
+  },
+  async 'replace-checks'(args,deps){
+    return ownerVerificationAction(args,deps,'checks');
+  },
+  async 'record-host-verification'(args,deps){
+    return ownerVerificationAction(args,deps,'verification-result');
+  },
   async wait(args, deps, port) {
     const { opts, pos } = parseArgs(args, { flags: { timeout: 'value', account: 'value' }, positionals: 1 });
     const id = requireUuid(pos[0]);

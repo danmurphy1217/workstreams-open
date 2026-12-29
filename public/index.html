@@ -64,6 +64,22 @@
 </div>
 <div id="managed-detail-changes" class="drawer-content" hidden>
 <section class="drawer-section" id="managed-evidence-section"><h3>Verification and changes</h3><div id="managed-evidence"></div></section>
+<details class="drawer-section" id="managed-verification-settings"><summary>Owner verification settings</summary>
+<p class="subtle">Repair checks only while the team is idle. Owner-host checks require actual independent test receipts; Workstreams does not execute them. Never enter credentials.</p>
+<button type="button" id="managed-verification-load">Load current revision and checks</button>
+<p id="managed-verification-status" role="status" class="subtle"></p>
+<div id="managed-verification-forms" hidden>
+<form id="managed-verification-check-form">
+<label>Approved checks (JSON array of check objects; optional cwd and execution: host)<textarea id="managed-verification-checks" rows="6" required></textarea></label>
+<label>Reason for replacing checks<input id="managed-verification-reason" required></label>
+<label><input type="checkbox" id="managed-verification-check-confirm" required> I explicitly approve replacing the previous verification contract.</label>
+<button type="submit">Replace checks</button></form>
+<form id="managed-verification-receipt-form">
+<label>Independent host environment (test-only database and toolchain)<input id="managed-verification-environment" required></label>
+<label>Actual host results (JSON array; check number, command, args, cwd, exitCode and sanitized output)<textarea id="managed-verification-results" rows="5" required></textarea></label>
+<label><input type="checkbox" id="managed-verification-receipt-confirm" required> I ran these exact checks on this clean revision and attest to their successful results.</label>
+<button type="submit">Record host evidence</button></form>
+</div></details>
 <button type="button" class="primary" id="managed-accept" hidden>Mark reviewed &amp; continue</button>
 <details class="drawer-section" id="managed-review-section"><summary>Review recommendation</summary><div id="managed-steward"></div></details>
 <details class="drawer-section" id="managed-artifacts-section"><summary>Artifacts</summary><div id="managed-artifacts"></div></details>
@@ -155,7 +171,7 @@
 <label id="goal-label">What do you want the team to get done?<textarea id="workstream-goal" name="goal" placeholder="Fix the failing tests and verify the full suite." required rows="3"></textarea></label>
 <details id="create-optional"><summary>Optional settings</summary><label id="title-label">Name<input id="workstream-name" name="title" placeholder="Generated from your goal if blank" maxlength="100"></label><label id="guidance-label">Engineering guidance<textarea name="guidance" placeholder="Additional constraints (the team reads repository instructions)." rows="2"></textarea></label></details>
 <div id="managed-create-settings" hidden><h3>Before the team starts</h3><p id="verify-context" class="subtle"></p>
-<label>How should the team verify its work?<textarea name="managedChecks" rows="2" placeholder="npm test" required></textarea></label>
+<label>How should the team verify its work?<textarea name="managedChecks" rows="2" placeholder="npm test" required></textarea><small>JSON check objects support a repo-relative cwd and explicit owner-host execution (requires actual test receipts).</small></label>
 <p class="subtle">Approve exact test commands, one per line. Workstreams runs them independently before marking work ready.</p><details class="command-help"><summary>Command format</summary><p class="subtle">For arguments containing spaces, use a JSON array. No shell operators. Checks approved in the project policy are added automatically.</p></details>
 <label id="account-profile-label" hidden>Claude account<select id="account-profile" name="accountProfile"><option value="">Default (native login)</option></select></label>
 <div id="managed-billing" hidden><label><input id="managed-included-only" name="managedIncludedOnly" type="checkbox" aria-describedby="managed-billing-help"> I verified paid usage credits are off for the selected Claude account profile</label><p id="managed-billing-help" class="subtle">Uses the selected Claude account profile (Default is your current Claude Code login, personal or Team). For Team, confirm your organization has disabled paid usage credits. This does not change billing settings.</p></div>

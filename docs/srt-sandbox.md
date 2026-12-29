@@ -157,7 +157,9 @@ dependency snapshot. No agent can supply or edit the profile. SRT receives only
 the validated root-owned read-only Nix store closure, private scratch and checkout;
 network and credential restrictions remain unchanged. The optional localhost
 resolver supplies standard loopback address results inside Node, but grants no
-DNS, bind or connection rights. Databases requiring local IPC remain separate
-explicitly authorized host test operations; no arbitrary localhost access is
-added to the SRT verifier. Setup failures return environment-blocked with zero
+DNS, bind or connection rights. Databases requiring local IPC remain separate explicitly authorized owner-host checks;
+no arbitrary localhost access is added to the SRT verifier. The owner records
+structured successful receipts for the exact revision, command, argv and cwd;
+these are labeled owner-host evidence, not SRT execution. See
+[owner verification repair](agent-cli.md#owner-verification-repair-human-only). Setup failures return environment-blocked with zero
 executed checks, never a synthesized pass.

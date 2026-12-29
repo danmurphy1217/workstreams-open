@@ -233,3 +233,23 @@ test('an unverifiable SRT package is a failed independent check, never an unsand
   assert.equal(result.backend,'srt');
   assert.equal(existsSync(marker),false,'the check must not have run');
 });
+
+test('verification relative cwd stays within the detached checkout and host receipts bind to exact clean head',needGit,async t=>{
+  let calls=0;
+  const {adapter,run,create}=fixture(t,{runCheck:async(cwd,_scratch,check)=>{
+    calls++;assert.match(cwd,/verify-[^/]+\/checkout\/dire$/);assert.deepEqual(check,{command:'ruby',args:['-v']});
+    return {exitCode:0,passed:true,output:'synthetic sandbox'};
+  }});
+  const a=create('writer');mkdirSync(join(a.cwd,'dire'));writeFileSync(join(a.cwd,'dire','Gemfile'),'fixture\n');adapter.integrate(run,a);
+  const sandbox={command:'ruby',args:['-v'],cwd:'dire'};
+  const host={...sandbox,execution:'host'};
+  assert.equal((await adapter.verify(run,[sandbox])).ok,true);
+  assert.equal(calls,1);
+  await assert.rejects(adapter.verify(run,[{...sandbox,cwd:'../outside'}]),/repository-relative/);
+  const missing=await adapter.verify(run,[host]);assert.equal(missing.ok,false);assert.deepEqual(missing.missingHostChecks,[1]);
+  const head=adapter.inspect(run).head;
+  run.hostVerificationReceipts=[{...host,head,check:1,source:'owner-host-receipt',runtimeExecuted:false,environment:'fixture isolation',output:'ruby fixture',at:'2026-01-01',exitCode:0}];
+  const verified=await adapter.verify(run,[host]);assert.equal(verified.ok,true);assert.equal(verified.checks[0].runtimeExecuted,false);assert.equal(calls,1);
+  const b=create('new-head');writeFileSync(join(b.cwd,'one.txt'),'another revision\n');adapter.integrate(run,b);
+  const stale=await adapter.verify(run,[host]);assert.equal(stale.ok,false);assert.deepEqual(stale.missingHostChecks,[1]);assert.equal(calls,1);
+});

@@ -696,7 +696,46 @@ $('managed-access-form').onsubmit=async e=>{
     $('managed-access-status').textContent='Scoped access saved. Agent tools remain restricted.';await refresh();
   }catch(err){$('managed-access-status').textContent=err.message;}finally{button.disabled=false;}
 };
+let verificationDraft=null;
+function resetVerificationDraft(){
+  verificationDraft=null;
+  $('managed-verification-forms').hidden=true;
+  $('managed-verification-status').textContent='';
+}
+async function loadVerificationDraft(){
+  const id=managedSelected;if(!id)return;
+  resetVerificationDraft();
+  const result=await api('/api/managed/runs/'+id+'/verification');
+  if(managedSelected!==id)return;
+  if(!result.editable||!result.clean){
+    $('managed-verification-status').textContent='Wait for an idle team with a clean integrated checkout.';return;
+  }
+  verificationDraft={id,head:result.head,checks:result.checks};
+  $('managed-verification-forms').hidden=false;
+  $('managed-verification-status').textContent='Exact integrated revision: '+result.head+'. Previous checks and pending decisions are preserved in history.';
+  $('managed-verification-checks').value=JSON.stringify(result.checks,null,2);
+  $('managed-verification-results').value=JSON.stringify(result.checks.flatMap((c,i)=>c.execution==='host'?[{check:i+1,command:c.command,args:c.args,cwd:c.cwd??'.',exitCode:0,output:''}]:[]),null,2);
+  for(const field of ['managed-verification-reason','managed-verification-environment'])$(field).value='';
+  for(const field of ['managed-verification-check-confirm','managed-verification-receipt-confirm'])$(field).checked=false;
+}
+$('managed-verification-load').onclick=()=>void loadVerificationDraft().catch(err=>{$('managed-verification-status').textContent=err.message;});
+for(const [form,action] of [['managed-verification-check-form','checks'],['managed-verification-receipt-form','verification-result']]){
+  $(form).onsubmit=async e=>{
+    e.preventDefault();const draft=verificationDraft;if(!draft||draft.id!==managedSelected)return;
+    const button=e.currentTarget.querySelector('button');button.disabled=true;
+    try{
+      const body=action==='checks'?{head:draft.head,previousChecks:draft.checks,checks:JSON.parse($('managed-verification-checks').value),reason:$('managed-verification-reason').value,confirmed:$('managed-verification-check-confirm').checked}:
+        {head:draft.head,results:JSON.parse($('managed-verification-results').value),environment:$('managed-verification-environment').value,confirmed:$('managed-verification-receipt-confirm').checked};
+      await api('/api/managed/runs/'+draft.id+'/'+action,body);
+      await refresh();await loadVerificationDraft();
+      $('managed-verification-status').textContent='Saved. Continue using the normal pending decision or Resume action; no workstream was resumed.';
+    }catch(err){$('managed-verification-status').textContent=err.message;}
+    finally{button.disabled=false;}
+  };
+}
 function renderManaged(run,detail){
+  if(verificationDraft&&verificationDraft.id!==run.id)resetVerificationDraft();
+  $('managed-verification-settings').hidden=!['paused','failed','blocked','decision'].includes(run.status);
   renderScopedAccess(run);
   // Depends on other runs (live default-login teams), so it is checked on every render.
   renderAccountGuidance(run);
@@ -767,7 +806,7 @@ function renderManaged(run,detail){
     textList(out,[evidence.error,evidence.warning,evidence.reason].filter(Boolean));
     if(checks.length)for(const check of checks){
       const result=el('details',null,'check-result');
-      const label=el('summary',[check.passed?'Passed':'Failed',check.command,...(check.args??[])].join(' '));
+      const label=el('summary',[check.passed?'Passed':'Failed',check.runtimeExecuted===false?'(owner-host receipt)':null,check.cwd?'cwd: '+check.cwd:null,check.command,...(check.args??[])].filter(Boolean).join(' '));
       label.dataset.passed=String(check.passed);result.append(label,el('pre',plain(check)));out.append(result);
     }
     for(const [label,value] of [['Changed files',evidence.changedFiles],['Untracked files',evidence.untracked],['Diff',evidence.diff],['Merge conflicts',evidence.conflicts]]){

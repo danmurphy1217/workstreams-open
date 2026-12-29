@@ -742,3 +742,12 @@ test('makeHttpTransport: redirects are not followed; errors and timeouts reject'
   const s = await run(ctx, ['start', '--goal', 'g', '--repo', ctx.tmp, '--check', '["node"]'], { handler: () => ({ status: 302, body: null }) });
   assert.equal(s.code, 1); assert.equal(s.calls.length, 1); assert.match(s.err, /workstreams list/);
 });
+
+test('new check objects retain explicit cwd/host mode and reject unsupported wrappers before POST',async()=>{
+  const ctx=setup();writeCfg(ctx);
+  const check={command:'bundle',args:['exec','rspec'],cwd:'dire',execution:'host'};
+  const info=await run(ctx,['start','--goal','fixture','--repo',ctx.tmp,'--check',JSON.stringify(check)],{handler:req=>({status:201,body:baseRun()})});
+  assert.equal(info.code,0,info.err);assert.deepEqual(info.calls[0].body.checks,[check]);
+  const rejected=await run(ctx,['start','--goal','fixture','--repo',ctx.tmp,'--check',JSON.stringify(['direnv','exec','.','bundle','exec','rspec'])]);
+  assert.equal(rejected.code,1);assert.match(rejected.err,/allowed test command/);assert.deepEqual(rejected.calls,[]);
+});
