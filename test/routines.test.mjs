@@ -340,7 +340,8 @@ test('CSP header is unchanged and does not allow inline or eval scripts', () => 
   const src = read('server.mjs');
   const csps = [...src.matchAll(/(?:BASE_CSP|APP_CSP)="([^"]*)"/g)].map(m => m[1]);
   assert.deepEqual(csps, [EXPECTED_CSP,EXPECTED_CSP.replace("frame-ancestors","img-src 'self'; media-src 'self'; frame-src 'self'; frame-ancestors")], 'routine CSP unchanged; only main document can embed same-origin artifacts');
-  assert.match(src,/Content-Security-Policy':type==='text\/html'[^\n]+APP_CSP:BASE_CSP/);
+  assert.match(src,/let csp=type==='text\/html'[^\n]+APP_CSP:BASE_CSP/);
+  assert.match(src,/Content-Security-Policy':csp/);
   const scriptSrc = EXPECTED_CSP.split(';').map(s => s.trim()).find(s => s.startsWith('script-src'));
   assert.equal(scriptSrc, "script-src 'self'");
   assert.doesNotMatch(src, /unsafe-eval|strict-dynamic|'nonce-|'sha256-/);

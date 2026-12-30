@@ -89,7 +89,7 @@ export function showTerminal(id,{executor=false}={}){
   target.hidden=false;
   const term=new window.Terminal({fontFamily:'Menlo, monospace',fontSize:13,macOptionIsMeta:true,rightClickSelectsWord:false,scrollback:3000,cursorBlink:true,theme:{background:'#141d2b',foreground:'#e3eaf3',cursor:'#b5d3ff',selectionBackground:'#405372'}});
   term.open(target);
-  const socket=new WebSocket('ws://'+location.host+'/api/streams/'+id+'/native-terminal');
+  const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/api/streams/'+id+'/native-terminal');
   const send=msg=>{if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify(msg));};
   const resize=()=>{
     // The Inbox hides the terminal but does not own or resize the CLI.

@@ -11,6 +11,7 @@ import { claudeAdapter } from './claude-session.mjs';
 import { codexAdapter } from './codex-session.mjs';
 import { sessionRegistry } from './sessions.mjs';
 import { wireNativeTerminal } from './native-terminal.mjs';
+import { makeBrowserOrigin } from './browser-origin.mjs';
 import { makeSample } from './sample.mjs';
 import { mkdirSync } from 'node:fs';
 
@@ -32,22 +33,26 @@ Object.assign(assets,{
 export const BASE_CSP="default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 export const APP_CSP="default-src 'none'; script-src 'self'; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self'; media-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 const ARTIFACT_PATH=/^\/api\/managed\/artifacts\/([0-9a-f]{32})$/;
-export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineRoutes=null,boris=null,accounts=null,managedBillingConfirmed=process.env.WORKSTREAMS_CLAUDE_INCLUDED_ONLY_CONFIRMED==='1'}={}){
+export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineRoutes=null,boris=null,accounts=null,managedBillingConfirmed=process.env.WORKSTREAMS_CLAUDE_INCLUDED_ONLY_CONFIRMED==='1',tailscaleOrigin=process.env.WORKSTREAMS_TAILSCALE_ORIGIN,tailscaleLogin=process.env.WORKSTREAMS_TAILSCALE_LOGIN}={}){
+  const browserOrigin=makeBrowserOrigin({tailscaleOrigin,tailscaleLogin});
   const server=http.createServer(async(req,res)=>{
+    const origin=browserOrigin(req);
     const send=(status,body,type='application/json')=>{
+      let csp=type==='text/html'&&(req.url??'').split('?')[0]==='/'?APP_CSP:BASE_CSP;
+      // Some browsers do not treat a secure WebSocket as connect-src 'self'.
+      if(type==='text/html'&&origin?.startsWith('https://'))csp=csp.replace("connect-src 'self';","connect-src 'self' "+origin.replace('https:','wss:')+';');
       res.writeHead(status,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store',
-        'Content-Security-Policy':type==='text/html'&&(req.url??'').split('?')[0]==='/'?APP_CSP:BASE_CSP,
+        'Content-Security-Policy':csp,
         'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'});
       res.end(type==='application/json'?JSON.stringify(body):body);
     };
     const failure=err=>send(Number.isSafeInteger(err?.status)&&err.status>=400&&err.status<500?err.status:400,{error:err?.message??'Request failed.'});
-    const host=req.headers.host;
-    const port=req.socket.localPort;
-    if(host!==`127.0.0.1:${port}`) return send(403,{error:'Use the loopback address printed by the server.'});
+    if(!origin) return send(403,{error:'Use the loopback address printed by the server or the configured private Tailscale URL.'});
     const path=(req.url??'').split('?')[0];
     // Optional message ingress: disabled unless configured; bearer-token (hash) and loopback peer only.
     // It runs before the browser Origin check because callers are local tools/SSH tunnels, not the UI.
     if(boris&&path.startsWith('/api/ingress/')){
+      if(origin.startsWith('https://'))return send(403,{error:'Message ingress is local only.'});
       const chunks=[];let size=0;
       try{
         for await(const x of req){size+=x.length;if(size>20_000)return send(413,{error:'Message too large.'});chunks.push(x);}
@@ -110,7 +115,7 @@ export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineR
       }catch(err){return send(400,{error:err.message});}
     }
     if(req.method!=='POST') return send(404,{error:'Not found.'});
-    if(req.headers.origin!==`http://${host}` || req.headers['content-type']!=='application/json') return send(403,{error:'Request must come from this app.'});
+    if(req.headers.origin!==origin || req.headers['content-type']!=='application/json') return send(403,{error:'Request must come from this app.'});
     const chunks=[];let bytes=0;
     try{
       for await(const x of req){
@@ -126,7 +131,7 @@ export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineR
         const out=await routineRoutes('POST',path,data);
         if(out){if(path==='/api/routines'&&out.status===201)boris?.linkRoutine(out.body);return send(out.status,out.body);}
       }
-      // Account profile create/refresh: human-only, behind the exact loopback Origin check above.
+      // Account profile create/refresh: human-only, behind the exact browser Origin check above.
       if(managed&&accounts){const out=await accounts('POST',path,data);if(out)return send(out.status,out.body);}
       if(managed&&path==='/api/managed/runs')return send(201,await managed.create(data));
       const managedAction=/^\/api\/managed\/runs\/([a-f0-9-]{36})\/(pause|resume|stop|direction|decision|accept|access|host-result|checks|verification-result)$/.exec(path);
@@ -151,7 +156,7 @@ export function makeServer(core,runtime,{sampleFolder=null,managed=null,routineR
       return send(200,core.act(match[1],match[2],data));
     }catch(err){return failure(err);}
   });
-  wireNativeTerminal(server,core);
+  wireNativeTerminal(server,core,browserOrigin);
   return server;
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){

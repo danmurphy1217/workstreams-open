@@ -81,7 +81,7 @@ Use **Inbox** for decisions and review, and **Executors → Open native executor
 
 ## Local data and troubleshooting
 
-The app listens only on `127.0.0.1`. Keep it local. Chat, workstream records, and generated worktrees live under `.local/` by default (override with `WORKSTREAMS_DATA`). Managed projects, policies, steward state and the artifact index share `managed/teams.sqlite`; artifact files live in `managed/artifacts/`, outside every worktree. Your provider CLI still sends model requests to its provider. Browser reloads can reconnect to a running native terminal; restarting the server can end it. Exit active sessions before a server restart, then resume the saved conversation if needed.
+The app listens only on `127.0.0.1`. The default is local-only. For optional access from your own phone over a private Tailscale network, see [Private Tailscale access](docs/tailscale-serve.md). Chat, workstream records, and generated worktrees live under `.local/` by default (override with `WORKSTREAMS_DATA`). Managed projects, policies, steward state and the artifact index share `managed/teams.sqlite`; artifact files live in `managed/artifacts/`, outside every worktree. Your provider CLI still sends model requests to its provider. Browser reloads can reconnect to a running native terminal; restarting the server can end it. Exit active sessions before a server restart, then resume the saved conversation if needed.
 
 - **Port in use:** Start on another port, e.g. `PORT=4320 npm start`, and open the printed URL.
 - **CLI not offered:** Check `agy --version` and ensure it is on the same PATH as the process running Workstreams. Check the launch flag and subscription confirmation above.

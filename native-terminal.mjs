@@ -2,6 +2,7 @@ import { spawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { safeClaudeEnv } from './agents.mjs';
 import { antigravityAttention } from './native-attention.mjs';
+import { makeBrowserOrigin } from './browser-origin.mjs';
 
 const LIMIT=512*1024;
 export function nativeTerminals(spawnPty=spawn){
@@ -68,12 +69,12 @@ export function nativeTerminals(spawnPty=spawn){
   };
 }
 
-export function wireNativeTerminal(server,core){
+export function wireNativeTerminal(server,core,browserOrigin=makeBrowserOrigin()){
   const wss=new WebSocketServer({noServer:true,maxPayload:96_000});
   server.on('upgrade',(req,socket,head)=>{
-    const host='127.0.0.1:'+req.socket.localPort;
+    const origin=browserOrigin(req);
     const match=/^\/api\/streams\/([a-f0-9-]{36})\/native-terminal$/.exec(req.url??'');
-    if(req.headers.host!==host||req.headers.origin!=='http://'+host||!match||
+    if(!origin||req.headers.origin!==origin||!match||
       !core.hasNativeTerminal(match[1])){
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');return;
     }

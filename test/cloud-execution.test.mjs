@@ -327,7 +327,10 @@ test('cloud paths add no public listener: the only listen() binds literal 127.0.
   const listens=[...server.matchAll(/\.listen\(([^;]*)/g)].map(m=>m[1]);
   assert.equal(listens.length,1,'exactly one listen call in server.mjs');
   assert.match(listens[0],/^[^,]+,\s*'127\.0\.0\.1'\s*,/);
-  assert.match(server,/host!==`127\.0\.0\.1:\$\{port\}`/);
+  assert.match(server,/const origin=browserOrigin\(req\)/);
+  assert.match(server,/if\(!origin\) return send\(403,/);
+  const origin=read('browser-origin.mjs');
+  assert.match(origin,/local='127\.0\.0\.1:'\+socket.localPort/);
   for(const file of ['managed-claude.mjs','managed-sandbox.mjs','routines.mjs','managed-store.mjs','managed-runtime.mjs']){
     const text=read(file);
     assert.doesNotMatch(text,/\.listen\(|createServer\(|0\.0\.0\.0['"]\s*[,)]/,file);
