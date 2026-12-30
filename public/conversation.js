@@ -760,8 +760,8 @@ export function mountManagedConversation(doc,{storage=null,getRunId=()=>null}={}
         shown=run.id;summaryKey='';view.reset();
         input.value=drafts.get(run.id);
       }
-      view.update(conversationMessages(run,detail),{settled:Boolean(detail)});
       renderSummary(run,detail);
+      view.update(conversationMessages(run,detail),{settled:Boolean(detail)});
     },
     reopen(){shown=null;},
     sent(runId,text){

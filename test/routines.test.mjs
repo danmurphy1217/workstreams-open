@@ -375,7 +375,7 @@ test('home keeps exactly the two start choices and gains a Routines link outside
   assert.ok(group);
   const buttons = [...group[1].matchAll(/<button\b[^>]*id="([^"]+)"[^>]*>([^<]*)<\/button>/g)].map(m => [m[1], m[2]]);
   assert.deepEqual(buttons, [['start-team', 'Start a team'], ['resume-session', 'Resume a session']]);
-  const rail = /<aside class="rail">([\s\S]*?)<\/aside>/.exec(html);
+  const rail = /<aside class="rail"[^>]*>([\s\S]*?)<\/aside>/.exec(html);
   assert.match(rail[1], /<a id="open-routines"[^>]*href="\/routines\.html"[^>]*>Routines<\/a>/);
   assert.equal((html.match(/href="\/routines\.html"/g) || []).length, 1);
   assert.doesNotMatch(/<dialog id="create">[\s\S]*<\/dialog>/.exec(html)[0], /routines/i);

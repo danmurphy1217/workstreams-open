@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Workstreams</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/terminal.css"><script defer src="/terminal.js"></script><script type="module" src="/app.js"></script><script type="module" src="/boris-ui.js"></script>
 </head>
 <body>
-<header class="top"><span class="mark" aria-hidden="true">◩</span><strong>Workstreams</strong><span id="mode" class="mode">Connecting</span></header>
+<header class="top"><button type="button" id="mobile-nav-toggle" aria-controls="workstream-navigation" aria-expanded="false" aria-label="Open workstream navigation">☰</button><span class="mark" aria-hidden="true">◩</span><strong>Workstreams</strong><span id="mode" class="mode">Connecting</span></header>
 <div class="frame">
-<aside class="rail">
+<aside class="rail" id="workstream-navigation" aria-label="Workstream navigation">
 <div class="rail-head"><button type="button" id="new" class="primary">＋ New workstream</button></div>
 <button id="open-inbox" class="stream inbox-nav" type="button">Inbox <span id="inbox-count" hidden></span></button>
 <a id="open-routines" class="stream inbox-nav routines-nav" href="/routines.html">Routines</a>
@@ -31,10 +31,12 @@
 <div id="managed-now" class="managed-now" role="status" hidden></div>
 <div id="managed-account-guidance" class="account-guidance" role="status" hidden></div>
 <p id="managed-error" role="alert"></p>
-<div class="managed-panel" id="managed-decisions"></div>
+<button type="button" id="managed-mobile-decisions" aria-haspopup="dialog" hidden></button>
+<div id="managed-decisions-anchor"><div class="managed-panel" id="managed-decisions"></div></div>
 <section class="managed-panel" aria-labelledby="managed-lead-heading"><h2 id="managed-lead-heading" class="sr-only">Orchestrator conversation</h2><div id="managed-dialogue"></div></section>
 <form id="managed-direction"><label for="managed-direction-text" class="sr-only">Message the orchestrator</label><div class="inline"><textarea id="managed-direction-text" required rows="1" placeholder="Message the orchestrator…"></textarea><button class="primary">Send</button></div></form>
 </section>
+<dialog id="mobile-decisions-dialog" aria-labelledby="mobile-decisions-title"><header class="drawer-header"><h2 id="mobile-decisions-title">Needs your attention</h2><button type="button" id="mobile-decisions-close">Back to chat</button></header><p id="mobile-decisions-error" role="alert"></p><div id="mobile-decisions-slot"></div></dialog>
 <dialog id="managed-details" class="detail-drawer" aria-labelledby="managed-details-title">
 <header class="drawer-header"><div><h2 id="managed-details-title">Workstream details</h2><p id="managed-details-name" class="subtle"></p></div><button id="managed-details-close" type="button" aria-label="Close details">Close</button></header>
 <nav class="drawer-nav" aria-label="Workstream details"><button type="button" data-detail="overview" aria-pressed="true">Overview</button><button type="button" data-detail="team" aria-pressed="false">Team</button><button type="button" data-detail="changes" aria-pressed="false">Changes</button><button type="button" data-detail="history" aria-pressed="false">History</button></nav>
@@ -57,7 +59,7 @@
 <div id="managed-detail-team" class="drawer-content" hidden>
 <section class="managed-panel" aria-labelledby="managed-team-title"><h2 id="managed-team-title">Team</h2>
 <div class="team-map-layout" id="managed-map-layout">
-<div class="team-map"><div class="team-map-heading"><div><p id="managed-team-count" class="subtle"></p><p id="managed-team-state" class="subtle"></p></div><div class="graph-controls" role="group" aria-label="Graph zoom"><button type="button" id="team-zoom-out" aria-label="Zoom out">−</button><button type="button" id="team-fit">Fit</button><button type="button" id="team-zoom-in" aria-label="Zoom in">+</button></div></div><div id="managed-agents" tabindex="0" aria-label="Team graph. Scroll to move around."></div><div class="team-map-legend"><span><i></i> Delegation</span><span><i class="check-edge"></i> Review</span><span><i class="repair-edge"></i> Repair</span><span>Click an agent to inspect it.</span></div></div>
+<div class="team-map"><div class="team-map-heading"><div><p id="managed-team-count" class="subtle"></p><p id="managed-team-state" class="subtle"></p></div><div class="graph-controls" role="group" aria-label="Graph zoom"><button type="button" id="team-zoom-out" aria-label="Zoom out">−</button><button type="button" id="team-fit">Fit</button><button type="button" id="team-zoom-in" aria-label="Zoom in">+</button></div></div><div id="managed-agents" tabindex="0" aria-label="Team graph. Scroll to move around."></div><div class="team-map-legend"><span><i></i> Delegation</span><span><i class="check-edge"></i> Review</span><span><i class="repair-edge"></i> Repair</span><span>Tap or click an agent to inspect it.</span></div></div>
 <section id="managed-agent-inspector" class="team-inspector" aria-labelledby="managed-agent-inspector-title" hidden><div class="team-inspector-head"><h3 id="managed-agent-inspector-title" tabindex="-1">Agent details</h3><button id="managed-agent-close" type="button">Close</button></div><div id="managed-agent-content"></div></section>
 </div></section>
 <details class="drawer-section"><summary>Shared coordination notes</summary><div id="managed-workspace"></div></details>

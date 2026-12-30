@@ -3,6 +3,47 @@ import { attentionItems,inboxEntries,inboxHistory,compareReviewPatches,reviewFee
 import { mountManagedConversation,buildTeamTree,renderTeamTree,checkerSection } from './conversation.js';
 import { renderMessage } from './conversation.js';
 const $=(id)=>document.getElementById(id);
+// A phone has one primary surface: navigation or the selected workstream.
+const mobileViewport=matchMedia('(max-width: 760px)');
+const mobileNav=$('mobile-nav-toggle'),mobileRail=$('workstream-navigation'),mainSurface=document.querySelector('main');
+function setMobileNavigation(open,{focus=false}={}){
+  open=Boolean(open&&mobileViewport.matches);
+  document.body.dataset.mobileNav=String(open);
+  mobileNav.setAttribute('aria-expanded',String(open));
+  mobileNav.setAttribute('aria-label',open?'Close workstream navigation':'Open workstream navigation');
+  mobileNav.textContent=open?'×':'☰';
+  mainSurface.inert=open;
+  if(focus)(open?$('new'):mobileNav).focus({preventScroll:true});
+}
+mobileNav.onclick=()=>setMobileNavigation(mobileNav.getAttribute('aria-expanded')!=='true',{focus:true});
+const mobileDecisionDialog=$('mobile-decisions-dialog');
+const decisionPanel=$('managed-decisions');
+$('managed-mobile-decisions').onclick=()=>{
+  if(!mobileViewport.matches||!decisionPanel.children.length)return;
+  $('mobile-decisions-error').textContent='';
+  $('mobile-decisions-slot').append(decisionPanel);
+  mobileDecisionDialog.showModal();
+};
+$('mobile-decisions-close').onclick=()=>mobileDecisionDialog.close();
+mobileDecisionDialog.addEventListener('close',()=>{
+  $('managed-decisions-anchor').append(decisionPanel);
+  if(mobileViewport.matches&&!$('managed-mobile-decisions').hidden)$('managed-mobile-decisions').focus({preventScroll:true});
+});
+function closeMobileDecisions(){
+  if(mobileDecisionDialog.open)mobileDecisionDialog.close();
+}
+mobileViewport.addEventListener('change',()=>{setMobileNavigation(false);closeMobileDecisions();updateMobileHeight();});
+function updateMobileHeight(){
+  const viewport=window.visualViewport;
+  if(mobileViewport.matches&&(!viewport||viewport.scale===1)){
+    document.documentElement.style.setProperty('--mobile-height',Math.round(viewport?.height??innerHeight)+'px');
+  }else if(!mobileViewport.matches)document.documentElement.style.removeProperty('--mobile-height');
+}
+window.visualViewport?.addEventListener('resize',updateMobileHeight);
+window.addEventListener('resize',updateMobileHeight);
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&mobileNav.getAttribute('aria-expanded')==='true')setMobileNavigation(false,{focus:true});});
+updateMobileHeight();
+
 const names={draft:'Ready to start',running:'Working',decision:'Needs your decision',review:'Ready for review',paused:'Paused',quota:'Claude limit reached',done:'Done',connected:'Connected conversation',completed:'Reported',failed:'Failed',blocked:'Needs a decision',interrupted:'Interrupted'};
 const labels={opus:'Opus 5.5',sonnet:'Sonnet 5.5',fable:'Fable 5.2'};
 let selected=streamFromHash(location.hash), payload, last='', navKey='', attentionKey='', viewKey='', busy=false, refreshing=false;
@@ -208,6 +249,7 @@ function renderNativeControl(){
 document.addEventListener('native-terminal-state',renderNativeControl);
 function openInbox(id){
   if(!payload)return;
+  setMobileNavigation(false);closeMobileDecisions();
   closeQuoteMenu();
   inboxOpen=true;managedSelected=null;managedDetail=null;
   if(location.hash!=='#inbox')history.replaceState(null,'','#inbox');
@@ -217,6 +259,7 @@ function openInbox(id){
 }
 $('open-inbox').onclick=()=>openInbox();
 function openWorkstream(id){
+  setMobileNavigation(false);closeMobileDecisions();
   select(id);error('');render();
   $('title').tabIndex=-1;
   $('title').focus();
@@ -524,7 +567,7 @@ function selectDetail(tab){
   if(tab==='team')$('managed-team-details').open=true;
   drawer.dataset.tab=tab;
   $('managed-details-close').textContent=tab==='team'?'Back to chat':'Close';
-  if(tab==='team')requestAnimationFrame(fitTeamGraph);
+  if(tab==='team')requestAnimationFrame(()=>fitTeamGraph(mobileViewport.matches));
 }
 function openDetails(tab='overview'){
   selectDetail(tab);
@@ -541,6 +584,7 @@ drawer.addEventListener('close',()=>{
   if(!$('managed-view').hidden)$('managed-details-open').focus();
 });
 function openManaged(id){
+  setMobileNavigation(false);closeMobileDecisions();
   inboxOpen=false;selected=null;managedSelected=id;managedDetail=null;managedViewKey='';
   closeQuoteMenu();closeTerminal();
   if(drawer.open)drawer.close();
@@ -568,9 +612,10 @@ function setTeamZoom(value,center=false){
   surface.style.transform='scale('+teamZoom+')';
   if(center){viewport.scrollLeft=Math.max(0,x*teamZoom-viewport.clientWidth/2);viewport.scrollTop=Math.max(0,y*teamZoom-viewport.clientHeight/2);}
 }
-function fitTeamGraph(){
+function fitTeamGraph(readable=false){
   const viewport=$('managed-agents'),surface=viewport.querySelector('.team-tree');if(!surface||!viewport.clientWidth)return;
-  setTeamZoom(Math.min(1,(viewport.clientWidth-16)/Number(surface.dataset.width),(viewport.clientHeight-16)/Number(surface.dataset.height)));
+  const fit=Math.min(1,(viewport.clientWidth-16)/Number(surface.dataset.width),(viewport.clientHeight-16)/Number(surface.dataset.height));
+  setTeamZoom(readable?Math.max(.65,fit):fit);
   viewport.scrollLeft=0;viewport.scrollTop=0;
 }
 $('team-zoom-out').onclick=()=>setTeamZoom(teamZoom/1.2,true);
@@ -579,7 +624,7 @@ $('team-fit').onclick=()=>fitTeamGraph();
 const graphViewport=$('managed-agents');
 let graphDrag=null;
 graphViewport.addEventListener('pointerdown',e=>{
-  if(e.button!==0||e.target.closest('button'))return;
+  if(e.pointerType==='touch'||e.button!==0||e.target.closest('button'))return;
   graphDrag={id:e.pointerId,x:e.clientX,y:e.clientY,left:graphViewport.scrollLeft,top:graphViewport.scrollTop};
   graphViewport.setPointerCapture(e.pointerId);graphViewport.dataset.dragging='true';
 });
@@ -733,6 +778,7 @@ for(const [form,action] of [['managed-verification-check-form','checks'],['manag
     finally{button.disabled=false;}
   };
 }
+let managedDecisionKey='';
 function renderManaged(run,detail){
   if(verificationDraft&&verificationDraft.id!==run.id)resetVerificationDraft();
   $('managed-verification-settings').hidden=!['paused','failed','blocked','decision'].includes(run.status);
@@ -763,18 +809,26 @@ function renderManaged(run,detail){
   $('managed-stop').hidden=ended;
   $('managed-accept').hidden=!['review','ready_for_review'].includes(run.status);
   $('managed-direction').hidden=['done','stopped'].includes(run.status);
-  // Lead conversation stays primary; the real team graph is a read-only drill-down.
+  const decisions=(run.decisions??[]).filter(x=>x && x.status!=='approved'&&x.status!=='declined');
+  const decisionKey=JSON.stringify([run.id,decisions]);
+  const mobileDecisionButton=$('managed-mobile-decisions');
+  mobileDecisionButton.hidden=!decisions.length;
+  mobileDecisionButton.textContent=(decisions.length===1?'1 decision needed':decisions.length+' decisions needed')+' · Review';
+  if(!decisions.length)closeMobileDecisions();
+  if(decisionKey!==managedDecisionKey){
+    managedDecisionKey=decisionKey;
+    $('managed-decisions').replaceChildren(...decisions.map(d=>{
+      const card=el('article',null,'inbox-card');
+      const controls=el('div',null,'inbox-actions');
+      for(const choice of ['approve','decline'])controls.append(inboxButton(choice==='approve'?'Approve':'Decline',
+        e=>void managedAct(run.id,'decision',{id:d.id,choice},e.currentTarget)));
+      card.append(el('h2','Decision needed'),el('p',d.text),controls);return card;
+    }));
+  }
+  // Lay out status and decision controls before anchoring the conversation.
   managedConversation.render(run,detail);
   renderAccountFact(run);
   updateTeamTree(run,detail);
-  const decisions=(run.decisions??[]).filter(x=>x && x.status!=='approved'&&x.status!=='declined');
-  $('managed-decisions').replaceChildren(...decisions.map(d=>{
-    const card=el('article',null,'inbox-card');
-    const controls=el('div',null,'inbox-actions');
-    for(const choice of ['approve','decline'])controls.append(inboxButton(choice==='approve'?'Approve':'Decline',
-      e=>void managedAct(run.id,'decision',{id:d.id,choice},e.currentTarget)));
-    card.append(el('h2','Decision needed'),el('p',d.text),controls);return card;
-  }));
   const collectionList=detail?.workspace?.collections??[];
   $('managed-workspace').replaceChildren(...collectionList.map(collection=>{
     const pane=el('section');pane.append(el('h3',collection.name));
@@ -883,7 +937,7 @@ async function managedAct(id,action,data={},button){
   if(busy)return;
   busy=true;revision++;
   if(button)button.disabled=true;
-  $('managed-error').textContent='';$('inbox-status').textContent='';
+  $('managed-error').textContent='';$('inbox-status').textContent='';$('mobile-decisions-error').textContent='';
   try{
     await api('/api/managed/runs/'+id+'/'+action,data);
     // Clear the composer only if it still holds the sent text; keep anything typed meanwhile.
@@ -891,7 +945,7 @@ async function managedAct(id,action,data={},button){
     if(['accept','stop'].includes(action)&&drawer.open)drawer.close();
   }catch(e){
     if(drawer.open)drawer.close();
-    $(inboxOpen?'inbox-status':'managed-error').textContent=e.message;
+    $(mobileDecisionDialog.open&&action==='decision'?'mobile-decisions-error':inboxOpen?'inbox-status':'managed-error').textContent=e.message;
   }finally{
     if(button)button.disabled=false;
     busy=false;await refresh();
@@ -1138,7 +1192,7 @@ window.addEventListener('hashchange',()=>{
   const managed=managedFromHash(location.hash);
   if(managed&&payload?.managedRuns?.some(s=>s.id===managed)){openManaged(managed);return;}
   const id=streamFromHash(location.hash);
-  if(payload?.streams.some(s=>s.id===id)){select(id);render();}
+  if(payload?.streams.some(s=>s.id===id)){setMobileNavigation(false);closeMobileDecisions();select(id);render();}
 });
 for(const [id,action] of [['message','message'],['delegate','delegate'],['models','models'],['stage','stage'],['session-message','session-message']]){
   $(id).onsubmit=e=>{e.preventDefault();const form=e.currentTarget;const data=Object.fromEntries(new FormData(form));if(action==='stage')data.confirmed=$('cmux-confirmed').checked;void mutate(action,data,id==='models'?null:form);};
@@ -1165,7 +1219,7 @@ function syncResumeLabel(){
 }
 function openCreate(button){
   if(!payload)return;
-  returningTo=button;setupStage=1;$('create-optional').open=false;
+  returningTo=mobileViewport.matches&&mobileRail.contains(button)?mobileNav:button;setMobileNavigation(false);setupStage=1;$('create-optional').open=false;
   $('sample-folder').hidden=!payload.sampleFolder;
   const demo=payload.mode.startsWith('Demo');
   $('transport').querySelector('[value=demo]').hidden=!demo;
